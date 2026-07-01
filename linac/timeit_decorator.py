@@ -48,7 +48,8 @@ def timeit(func):
     return wrapper_timeit
 
 
-def verbose_lru_cache(_func=None, *, maxsize=128, typed=False):
+def verbose_lru_cache(_func=None, *, maxsize=128, typed=False, ignore_kwargs=()):
+    ignore_kwargs = set(ignore_kwargs)
 
     def decorator(func):
         cached_func = functools.lru_cache(maxsize=maxsize, typed=typed)(func)
@@ -57,11 +58,16 @@ def verbose_lru_cache(_func=None, *, maxsize=128, typed=False):
         def wrapper(*args, **kwargs):
             self = args[0] if args else None
 
+            if ignore_kwargs:
+                kwargs_for_cache = {key: value for key, value in kwargs.items() if key not in ignore_kwargs}
+            else:
+                kwargs_for_cache = kwargs
+
             hits_before = cached_func.cache_info().hits
-            value = cached_func(*args, **kwargs)
+            value = cached_func(*args, **kwargs_for_cache)
             hits_after = cached_func.cache_info().hits
 
-            if (hits_after > hits_before and self is not None and getattr(self, "verbose", False)):
+            if hits_after > hits_before and self is not None and getattr(self, "verbose", False):
                 tprint(f"[{func.__name__}] - lru cache hit")
 
             return value
