@@ -110,7 +110,7 @@ def analytic_coo_to_compile_chunks(analytic_coo, module_name, max_adds_per_file=
     return module_source, chunk_sources, variables
 
 
-def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name="caravel_graph_to_topos_eval", max_adds_per_file=50_000):
+def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, max_adds_per_file=50_000):
     module_source, chunk_sources, variables = analytic_coo_to_compile_chunks(analytic_coo, module_name=module_name, max_adds_per_file=max_adds_per_file)
 
     build_dir = Path(build_dir)
