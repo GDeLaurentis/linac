@@ -70,8 +70,9 @@ void eval_chunk_{chunk_id}(std::vector<std::tuple<int, int, uint32_t>>& out, con
 """
 
 
-def analytic_coo_to_compile_chunks(analytic_coo, module_name, max_adds_per_file=50_000):
-    variables = sorted(list(set().union(*[e.variables for e in analytic_coo.values()])), key=lambda x: (len(x), x))
+def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, max_adds_per_file=50_000):
+    if variables is None:
+        variables = sorted(list(set().union(*[e.variables for e in analytic_coo.values()])), key=lambda x: (len(x), x))
     var_decl = "\n    ".join([f"F {var}(x[{i}]);" for i, var in enumerate(variables)])
 
     rows = []
@@ -110,8 +111,8 @@ def analytic_coo_to_compile_chunks(analytic_coo, module_name, max_adds_per_file=
     return module_source, chunk_sources, variables
 
 
-def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, max_adds_per_file=50_000):
-    module_source, chunk_sources, variables = analytic_coo_to_compile_chunks(analytic_coo, module_name=module_name, max_adds_per_file=max_adds_per_file)
+def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variables=None, max_adds_per_file=50_000):
+    module_source, chunk_sources, variables = analytic_coo_to_compile_chunks(analytic_coo, module_name=module_name, variables=variables, max_adds_per_file=max_adds_per_file)
 
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
