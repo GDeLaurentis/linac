@@ -31,6 +31,7 @@ setup(
     include_package_data=True,
     package_data={
         'linac': ['*.cu', ],
+        "linac.cpp_acceleration": ["Barrett32.h", "Barrett32.cpp"],
     },
     install_requires=[
         'numpy<2.0',
