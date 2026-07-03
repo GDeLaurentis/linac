@@ -70,6 +70,24 @@ void eval_chunk_{chunk_id}(std::vector<std::tuple<int, int, uint32_t>>& out, con
 """
 
 
+def write_text_if_changed(path, text):
+    path = Path(path)
+    if path.exists() and path.read_text() == text:
+        return False
+    tmp_path = path.with_name(path.name + ".tmp")
+    tmp_path.write_text(text)
+    tmp_path.replace(path)
+    return True
+
+
+def needs_rebuild(output, *inputs):
+    output = Path(output)
+    if not output.exists():
+        return True
+    output_mtime = output.stat().st_mtime
+    return any(Path(input_path).stat().st_mtime > output_mtime for input_path in inputs)
+
+
 def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, max_adds_per_file=50_000):
     if variables is None:
         variables = sorted(list(set().union(*[e.variables for e in analytic_coo.values()])), key=lambda x: (len(x), x))
@@ -121,16 +139,18 @@ def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variabl
     module_cpp = build_dir / f"{module_name}.cpp"
     module_obj = build_dir / f"{module_name}.o"
 
-    module_cpp.write_text(module_source)
+    module_changed = write_text_if_changed(module_cpp, module_source)
 
     chunk_cpp_files = []
     chunk_obj_files = []
+    chunk_changed_flags = []
     for chunk_id, chunk_source in enumerate(chunk_sources):
         chunk_cpp = build_dir / f"{module_name}_chunk_{chunk_id}.cpp"
         chunk_obj = build_dir / f"{module_name}_chunk_{chunk_id}.o"
-        chunk_cpp.write_text(chunk_source)
+        chunk_changed = write_text_if_changed(chunk_cpp, chunk_source)
         chunk_cpp_files.append(chunk_cpp)
         chunk_obj_files.append(chunk_obj)
+        chunk_changed_flags.append(chunk_changed)
 
     barrett_dir = THIS_DIR
     barrett_cpp = barrett_dir / "Barrett32.cpp"
@@ -140,7 +160,7 @@ def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variabl
     barrett_obj = CPP_COO_CACHE / "Barrett32.o"
 
     if (
-        not barrett_obj.exists() 
+        not barrett_obj.exists()
         or barrett_obj.stat().st_mtime < barrett_cpp.stat().st_mtime
         or barrett_obj.stat().st_mtime < barrett_h.stat().st_mtime
     ):
@@ -151,33 +171,36 @@ def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variabl
             "-o", str(barrett_obj),
         ], check=True)
 
-    pybind11_includes = subprocess.check_output(
-        [sys.executable, "-m", "pybind11", "--includes"],
-        text=True,
-    ).split()
+    if module_changed or needs_rebuild(module_obj, module_cpp):
+        pybind11_includes = subprocess.check_output(
+            [sys.executable, "-m", "pybind11", "--includes"],
+            text=True,
+        ).split()
 
-    subprocess.run([
-        "c++", "-O0", "-g0", "-std=c++17", "-fPIC",
-        *pybind11_includes,
-        "-I", str(barrett_dir),
-        "-c", str(module_cpp),
-        "-o", str(module_obj),
-    ], check=True)
-
-    for chunk_cpp, chunk_obj in zip(chunk_cpp_files, chunk_obj_files):
         subprocess.run([
             "c++", "-O0", "-g0", "-std=c++17", "-fPIC",
+            *pybind11_includes,
             "-I", str(barrett_dir),
-            "-c", str(chunk_cpp),
-            "-o", str(chunk_obj),
+            "-c", str(module_cpp),
+            "-o", str(module_obj),
         ], check=True)
 
-    subprocess.run([
-        "c++", "-shared",
-        str(module_obj),
-        *map(str, chunk_obj_files),
-        str(barrett_obj),
-        "-o", str(so_file),
-    ], check=True)
+    for chunk_cpp, chunk_obj, chunk_changed in zip(chunk_cpp_files, chunk_obj_files, chunk_changed_flags):
+        if chunk_changed or needs_rebuild(chunk_obj, chunk_cpp):
+            subprocess.run([
+                "c++", "-O0", "-g0", "-std=c++17", "-fPIC",
+                "-I", str(barrett_dir),
+                "-c", str(chunk_cpp),
+                "-o", str(chunk_obj),
+            ], check=True)
+
+    if needs_rebuild(so_file, module_obj, *chunk_obj_files, barrett_obj):
+        subprocess.run([
+            "c++", "-shared",
+            str(module_obj),
+            *map(str, chunk_obj_files),
+            str(barrett_obj),
+            "-o", str(so_file),
+        ], check=True)
 
     return so_file, variables
