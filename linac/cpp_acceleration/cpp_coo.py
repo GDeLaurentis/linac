@@ -88,6 +88,46 @@ def needs_rebuild(output, *inputs):
     return any(Path(input_path).stat().st_mtime > output_mtime for input_path in inputs)
 
 
+def replace_cxx_powers(expr):
+    pos = 0
+    while True:
+        match = re.search(r"\^(\d+)", expr[pos:])
+        if match is None:
+            return expr
+
+        caret = pos + match.start()
+        exponent = match.group(1)
+        exponent_end = pos + match.end()
+
+        base_end = caret
+
+        if expr[base_end - 1] == ")":
+            depth = 0
+            base_start = base_end - 1
+            while base_start >= 0:
+                if expr[base_start] == ")":
+                    depth += 1
+                elif expr[base_start] == "(":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                base_start -= 1
+
+            if base_start < 0:
+                raise ValueError(f"Could not parse power base in {expr}")
+
+        else:
+            base_start = base_end
+            while base_start > 0 and (expr[base_start - 1].isalnum() or expr[base_start - 1] == "_"):
+                base_start -= 1
+
+        base = expr[base_start:base_end]
+        replacement = f"pow({base}, {exponent})"
+
+        expr = expr[:base_start] + replacement + expr[exponent_end:]
+        pos = base_start + len(replacement)
+
+
 def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, max_adds_per_file=50_000):
     if variables is None:
         variables = sorted(list(set().union(*[e.variables for e in analytic_coo.values()])), key=lambda x: (len(x), x))
@@ -98,9 +138,8 @@ def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, ma
         with TemporarySetting(syngular, "FORCECDOTS", True):
             with TemporarySetting(syngular, "CDOTCHAR", "*"):
                 val = non_unicode_powers(str(val)).replace("**", "^")
-                val = re.sub(r"(\([^()]*\))\^(\d+)", r"pow(\1,\2)", val)  # doesn't catch more complex expressions with nested parentheses
-                val = re.sub(r"\b([A-Za-z_]\w*)\^(\d+)\b", r"pow(\1,\2)", val)
-                val = re.sub(r"(?<![\^,])(?<![\^,]\d)(?<![A-Za-z_])(?<![A-Za-z_]\d)(?<![A-Za-z_]\d\d)(\d+)", r"F(\1)", val)
+                val = re.sub(r"(?<!\^)(?<!\^\d)(?<![A-Za-z_])(?<![A-Za-z_]\d)(?<![A-Za-z_]\d\d)(\d+)", r"F(\1)", val)
+                val = replace_cxx_powers(val)
                 rows.append(f"add({row}, {col}, {val});")
 
     n_chunks = math.ceil(len(rows) / max_adds_per_file)
