@@ -6,7 +6,7 @@ import syngular
 import re
 
 from pathlib import Path
-from pycoretools import TemporarySetting
+from pycoretools import TemporarySetting, mapThreads, default_cores
 from syngular.monomial import non_unicode_powers
 from .._cache import cache_path
 
@@ -88,6 +88,16 @@ def needs_rebuild(output, *inputs):
     return any(Path(input_path).stat().st_mtime > output_mtime for input_path in inputs)
 
 
+def compile_chunk_cpp(args):
+    chunk_cpp, chunk_obj, barrett_dir = args
+    subprocess.run([
+        "c++", "-O0", "-g0", "-std=c++17", "-fPIC",
+        "-I", str(barrett_dir),
+        "-c", str(chunk_cpp),
+        "-o", str(chunk_obj),
+    ], check=True)
+
+
 def replace_cxx_powers(expr):
     pos = 0
     while True:
@@ -128,7 +138,7 @@ def replace_cxx_powers(expr):
         pos = base_start + len(replacement)
 
 
-def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, max_adds_per_file=50_000):
+def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, max_adds_per_file=50_000, max_chars_per_file=None):
     if variables is None:
         variables = sorted(list(set().union(*[e.variables for e in analytic_coo.values()])), key=lambda x: (len(x), x))
     var_decl = "\n    ".join([f"F {var}(x[{i}]);" for i, var in enumerate(variables)])
@@ -142,16 +152,36 @@ def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, ma
                 val = replace_cxx_powers(val)
                 rows.append(f"add({row}, {col}, {val});")
 
-    n_chunks = math.ceil(len(rows) / max_adds_per_file)
+    chunks = []
+    current_chunk = []
+    current_chars = 0
+
+    for row in rows:
+        row_chars = len(row) + 5  # approximate indentation/newline cost
+
+        chunk_is_full_by_lines = len(current_chunk) >= max_adds_per_file
+        chunk_is_full_by_chars = max_chars_per_file is not None and current_chunk and current_chars + row_chars > max_chars_per_file
+
+        if chunk_is_full_by_lines or chunk_is_full_by_chars:
+            chunks.append(current_chunk)
+            current_chunk = []
+            current_chars = 0
+
+        current_chunk.append(row)
+        current_chars += row_chars
+
+    if current_chunk:
+        chunks.append(current_chunk)
 
     chunk_sources = []
-    for chunk_id in range(n_chunks):
-        chunk_rows = rows[chunk_id * max_adds_per_file:(chunk_id + 1) * max_adds_per_file]
+    for chunk_id, chunk_rows in enumerate(chunks):
         chunk_sources.append(CHUNK_TEMPLATE.format(
             chunk_id=chunk_id,
             var_decl=var_decl,
             rows_to_compile="\n    ".join(chunk_rows),
         ))
+
+    n_chunks = len(chunks)
 
     chunk_declarations = "\n".join([
         f"void eval_chunk_{chunk_id}(std::vector<std::tuple<int, int, uint32_t>>& out, const std::vector<uint64_t>& x);"
@@ -169,8 +199,12 @@ def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, ma
     return module_source, chunk_sources, variables
 
 
-def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variables=None, max_adds_per_file=50_000):
-    module_source, chunk_sources, variables = analytic_coo_to_compile_chunks(analytic_coo, module_name=module_name, variables=variables, max_adds_per_file=max_adds_per_file)
+def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variables=None, max_adds_per_file=50_000,
+    max_chars_per_file=None, compile_cores=default_cores(), verbose=False, ):
+    module_source, chunk_sources, variables = analytic_coo_to_compile_chunks(
+        analytic_coo, module_name=module_name, variables=variables,
+        max_adds_per_file=max_adds_per_file, max_chars_per_file=max_chars_per_file,
+    )
 
     build_dir = Path(build_dir)
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -225,14 +259,14 @@ def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variabl
             "-o", str(module_obj),
         ], check=True)
 
-    for chunk_cpp, chunk_obj, chunk_changed in zip(chunk_cpp_files, chunk_obj_files, chunk_changed_flags):
-        if chunk_changed or needs_rebuild(chunk_obj, chunk_cpp):
-            subprocess.run([
-                "c++", "-O0", "-g0", "-std=c++17", "-fPIC",
-                "-I", str(barrett_dir),
-                "-c", str(chunk_cpp),
-                "-o", str(chunk_obj),
-            ], check=True)
+    chunk_compile_tasks = [
+        (chunk_cpp, chunk_obj, barrett_dir)
+        for chunk_cpp, chunk_obj, chunk_changed in zip(chunk_cpp_files, chunk_obj_files, chunk_changed_flags)
+        if chunk_changed or needs_rebuild(chunk_obj, chunk_cpp)
+    ]
+
+    if chunk_compile_tasks:
+        mapThreads(compile_chunk_cpp, chunk_compile_tasks, Cores=compile_cores, verbose=verbose)
 
     if needs_rebuild(so_file, module_obj, *chunk_obj_files, barrett_obj):
         subprocess.run([
