@@ -99,6 +99,7 @@ def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, ma
             with TemporarySetting(syngular, "CDOTCHAR", "*"):
                 val = non_unicode_powers(str(val)).replace("**", "^")
                 val = re.sub(r"(?<!\^)(?<!\^\d)(?<![A-Za-z_])(?<![A-Za-z_]\d)(?<![A-Za-z_]\d\d)(\d+)", r"F(\1)", val)
+                val = re.sub(r"(\([^()]*\))\^(\d+)", r"pow(\1, \2)", val)  # doesn't catch more complex expressions with multiple parenthesis
                 val = re.sub(r"\b([A-Za-z_]\w*)\^(\d+)\b", r"pow(\1, \2)", val)
                 rows.append(f"add({row}, {col}, {val});")
 
