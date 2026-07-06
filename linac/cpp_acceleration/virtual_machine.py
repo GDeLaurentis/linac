@@ -2,6 +2,8 @@ import ast
 import functools
 import gc
 import importlib.util
+import os
+import pickle
 import subprocess
 import sys
 import sysconfig
@@ -46,6 +48,13 @@ class ShardedExpressionVMData:
     shards: list
     mode: str
     cores: int
+
+
+@dataclass
+class DiskCachedShardedExpressionVMData:
+    variables: list
+    shard_paths: list
+    mode: str
 
 
 VM_SOURCE = r"""
@@ -559,6 +568,28 @@ def _compile_coo_shard(items, variables, cores=None, verbose=False):
     )
 
 
+def _compile_coo_shard_to_disk(args):
+    shard_index, shard, variables, cache_dir, cache_key = args
+
+    shard_dir = Path(cache_dir) / str(cache_key)
+    shard_dir.mkdir(parents=True, exist_ok=True)
+
+    shard_path = shard_dir / f"shard_{shard_index:05d}.pkl"
+
+    if shard_path.exists():
+        return shard_index, str(shard_path)
+
+    shard_data = _compile_coo_shard(shard, variables, cores=1, verbose=False)
+
+    tmp_path = shard_path.with_name(f"{shard_path.name}.{os.getpid()}.tmp")
+    with open(tmp_path, "wb") as file:
+        pickle.dump(shard_data, file, protocol=pickle.HIGHEST_PROTOCOL)
+
+    tmp_path.replace(shard_path)
+
+    return shard_index, str(shard_path)
+
+
 def compile_expression(expr_string, variables):
     compiler = ExpressionBytecodeCompiler(variables)
     compiler.add_expression(expr_string)
@@ -591,7 +622,7 @@ def compile_expressions(expr_strings, variables, cores=None, verbose=False, shar
     )
 
 
-def compile_analytic_coo(analytic_coo, variables, cores=None, verbose=False, shard_size=100):
+def compile_analytic_coo(analytic_coo, variables, cores=None, verbose=False, shard_size=100, cache_dir=None, cache_key="analytic_coo"):
     if cores is None:
         cores = default_cores()
 
@@ -602,19 +633,47 @@ def compile_analytic_coo(analytic_coo, variables, cores=None, verbose=False, sha
 
     shards = _split_into_shards(items, shard_size)
 
+    if cache_dir is None:
+        if verbose:
+            print(
+                f"[compile_analytic_coo] prepared {len(items)} COO expressions "
+                f"as {len(shards)} shards of size <= {shard_size}",
+                flush=True,
+            )
+
+        return ShardedExpressionVMData(
+            variables=list(variables),
+            shards=shards,
+            mode="coo",
+            cores=cores,
+        )
+
     if verbose:
+        start_time = time.perf_counter()
         print(
-            f"[compile_analytic_coo] prepared {len(items)} COO expressions "
-            f"as {len(shards)} shards of size <= {shard_size}",
+            f"[compile_analytic_coo] compiling/loading {len(items)} COO expressions "
+            f"as {len(shards)} cached shards of size <= {shard_size} on {cores} cores",
             flush=True,
         )
 
-    return ShardedExpressionVMData(
+    tasks = [
+        (shard_index, shard, variables, cache_dir, cache_key)
+        for shard_index, shard in enumerate(shards)
+    ]
+
+    shard_results = mapThreads(_compile_coo_shard_to_disk, tasks, Cores=cores, verbose=verbose)
+    shard_results = sorted(shard_results, key=lambda item: item[0])
+
+    data = DiskCachedShardedExpressionVMData(
         variables=list(variables),
-        shards=shards,
+        shard_paths=[path for shard_index, path in shard_results],
         mode="coo",
-        cores=cores,
     )
+
+    if verbose:
+        print(f"[compile_analytic_coo] done in {time.perf_counter() - start_time:.3f} s: {len(data.shard_paths)} cached shards", flush=True)
+
+    return data
 
 
 class ExpressionVirtualMachine:
@@ -626,7 +685,9 @@ class ExpressionVirtualMachine:
 
         module = load_expression_vm_module(verbose=verbose)
 
-        if isinstance(data, ShardedExpressionVMData):
+        if isinstance(data, DiskCachedShardedExpressionVMData):
+            self._construct_from_disk_cached_sharded_data(data, module, verbose=verbose)
+        elif isinstance(data, ShardedExpressionVMData):
             self._construct_from_sharded_data(data, module, verbose=verbose)
         else:
             self._construct_from_compiled_data(data, module, verbose=verbose)
@@ -703,6 +764,48 @@ class ExpressionVirtualMachine:
         if verbose:
             print(f"[ExpressionVirtualMachine] all shards done in {time.perf_counter() - start_time:.3f} s", flush=True)
 
+    def _construct_from_disk_cached_sharded_data(self, data, module, verbose=False):
+        if verbose:
+            start_time = time.perf_counter()
+            print(
+                f"[ExpressionVirtualMachine] constructing {len(data.shard_paths)} C++ VM shards from cached bytecode",
+                flush=True,
+            )
+
+        for shard_index, shard_path in enumerate(data.shard_paths):
+            if verbose:
+                shard_start_time = time.perf_counter()
+                print(f"[ExpressionVirtualMachine] shard {shard_index + 1}/{len(data.shard_paths)}: loading bytecode", flush=True)
+
+            with open(shard_path, "rb") as file:
+                shard_data = pickle.load(file)
+
+            if verbose:
+                total_instructions = sum(len(program) for program in shard_data.programs)
+                total_constants = sum(len(constants) for constants in shard_data.program_constants)
+                print(
+                    f"[ExpressionVirtualMachine] shard {shard_index + 1}/{len(data.shard_paths)}: "
+                    f"constructing C++ VM with {len(shard_data.programs)} programs, "
+                    f"{total_instructions} instructions, {total_constants} local constants",
+                    flush=True,
+                )
+
+            self.cpp_vms.append(self._construct_cpp_vm(shard_data, module))
+            self.program_counts.append(len(shard_data.programs))
+
+            del shard_data
+            gc.collect()
+
+            if verbose:
+                print(
+                    f"[ExpressionVirtualMachine] shard {shard_index + 1}/{len(data.shard_paths)} done "
+                    f"in {time.perf_counter() - shard_start_time:.3f} s",
+                    flush=True,
+                )
+
+        if verbose:
+            print(f"[ExpressionVirtualMachine] all cached shards done in {time.perf_counter() - start_time:.3f} s", flush=True)
+
     @classmethod
     def from_expression(cls, expr_string, variables, verbose=False):
         data = compile_expression(expr_string, variables)
@@ -714,8 +817,8 @@ class ExpressionVirtualMachine:
         return cls(data, verbose=verbose)
 
     @classmethod
-    def from_analytic_coo(cls, analytic_coo, variables, cores=None, verbose=False, shard_size=100):
-        data = compile_analytic_coo(analytic_coo, variables, cores=cores, verbose=verbose, shard_size=shard_size)
+    def from_analytic_coo(cls, analytic_coo, variables, cores=None, verbose=False, shard_size=100, cache_dir=None, cache_key="analytic_coo"):
+        data = compile_analytic_coo(analytic_coo, variables, cores=cores, verbose=verbose, shard_size=shard_size, cache_dir=cache_dir, cache_key=cache_key)
         return cls(data, verbose=verbose)
 
     @property
