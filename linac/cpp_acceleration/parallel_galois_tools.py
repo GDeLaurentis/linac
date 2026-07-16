@@ -50,7 +50,7 @@ def block_diag_matmul_galois(A_blocks, B, p, cores=1, use_cpp_acceleration=True,
 def _matmul_galois_column_block(args):
     left_matrix, right_matrix_block, p, out_dtype = args
     GFp = galois.GF(p, compile="jit-calculate")
-    active_inner_mask = (numpy.any(left_matrix != 0, axis=0) & numpy.any(right_matrix_block != 0, axis=1))
+    active_inner_mask = numpy.any(right_matrix_block != 0, axis=1)
     left_matrix = left_matrix[:, active_inner_mask]
     right_matrix_block = right_matrix_block[active_inner_mask, :]
     result_block = left_matrix.view(GFp) @ right_matrix_block.view(GFp)
@@ -59,7 +59,7 @@ def _matmul_galois_column_block(args):
 
 def _matmul_galois_column_block_cpp(args):
     left_matrix, right_matrix_block, p, out_dtype = args
-    active_inner_mask = (numpy.any(left_matrix != 0, axis=0) & numpy.any(right_matrix_block != 0, axis=1))
+    active_inner_mask = numpy.any(right_matrix_block != 0, axis=1)
     left_matrix = left_matrix[:, active_inner_mask]
     right_matrix_block = right_matrix_block[active_inner_mask, :]
     result_block = matmul_barrett32(left_matrix, right_matrix_block, p)
@@ -75,6 +75,10 @@ def matmul_galois_by_column_blocks(left_matrix, right_matrix, p, cores=1, use_cp
 
     assert left_matrix.shape[1] == right_matrix.shape[0]
 
+    left_active_inner_mask = numpy.any(left_matrix != 0, axis=0)
+    left_matrix = left_matrix[:, left_active_inner_mask]
+    right_matrix = right_matrix[left_active_inner_mask, :]
+
     n_col_blocks = max(1, cores * blocks_per_core)
 
     column_blocks = numpy.array_split(numpy.arange(right_matrix.shape[1]), n_col_blocks, )
@@ -83,9 +87,12 @@ def matmul_galois_by_column_blocks(left_matrix, right_matrix, p, cores=1, use_cp
     tasks = [(left_matrix, right_matrix[:, cols[0]:cols[-1] + 1], p, left_matrix.dtype, ) for cols in column_blocks]
 
     if use_cpp_acceleration:
-        result_blocks = mapThreads(_matmul_galois_column_block_cpp, tasks, Cores=cores, verbose=verbose, )
+        result_blocks = mapThreads(
+            _matmul_galois_column_block_cpp, tasks, Cores=cores, ParallelisationType="Thread", verbose=verbose,
+        )
     else:
         result_blocks = mapThreads(_matmul_galois_column_block, tasks, Cores=cores, verbose=verbose, )
+
     result = numpy.hstack(result_blocks)
 
     if lhs_is_vector:
