@@ -36,9 +36,9 @@ def block_diag_matmul_galois(A_blocks, B, p, cores=1, use_cpp_acceleration=True,
     tasks = [(A_i, B[col_offsets[i]:col_offsets[i + 1], :], p, B.dtype, ) for i, A_i in enumerate(A_blocks)]
 
     if use_cpp_acceleration:
-        C_blocks = mapThreads(_block_diag_matmul_galois_worker_cpp, tasks, Cores=cores, verbose=verbose, )
+        C_blocks = mapThreads(_block_diag_matmul_galois_worker_cpp, tasks, Cores=cores, UseParallelisation=cores > 1, verbose=verbose, )
     else:
-        C_blocks = mapThreads(_block_diag_matmul_galois_worker, tasks, Cores=cores, verbose=verbose, )
+        C_blocks = mapThreads(_block_diag_matmul_galois_worker, tasks, Cores=cores, UseParallelisation=cores > 1, verbose=verbose, )
     C = numpy.empty((total_A_rows, B.shape[1]), dtype=B.dtype)
 
     for i, C_i in enumerate(C_blocks):
@@ -88,10 +88,11 @@ def matmul_galois_by_column_blocks(left_matrix, right_matrix, p, cores=1, use_cp
 
     if use_cpp_acceleration:
         result_blocks = mapThreads(
-            _matmul_galois_column_block_cpp, tasks, Cores=cores, ParallelisationType="Thread", verbose=verbose,
+            _matmul_galois_column_block_cpp, tasks,
+            Cores=cores, ParallelisationType="Thread", UseParallelisation=cores > 1, verbose=verbose,
         )
     else:
-        result_blocks = mapThreads(_matmul_galois_column_block, tasks, Cores=cores, verbose=verbose, )
+        result_blocks = mapThreads(_matmul_galois_column_block, tasks, Cores=cores, UseParallelisation=cores > 1, verbose=verbose, )
 
     result = numpy.hstack(result_blocks)
 
