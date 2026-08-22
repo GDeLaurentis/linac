@@ -306,11 +306,9 @@ def _load_expression_vm_module_cached():
 
     vm_changed = write_text_if_changed(vm_cpp, VM_SOURCE)
 
-    if (
-        not barrett_obj.exists()
-        or barrett_obj.stat().st_mtime < barrett_cpp.stat().st_mtime
-        or barrett_obj.stat().st_mtime < barrett_h.stat().st_mtime
-    ):
+    if (not barrett_obj.exists() or
+            barrett_obj.stat().st_mtime < barrett_cpp.stat().st_mtime or
+            barrett_obj.stat().st_mtime < barrett_h.stat().st_mtime):
         subprocess.run([
             "c++", "-O2", "-g0", "-std=c++17", "-fPIC",
             "-I", str(barrett_dir),

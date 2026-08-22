@@ -1,4 +1,3 @@
-import math
 import subprocess
 import sys
 import sysconfig
@@ -200,7 +199,7 @@ def analytic_coo_to_compile_chunks(analytic_coo, module_name, variables=None, ma
 
 
 def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variables=None, max_adds_per_file=50_000,
-    max_chars_per_file=None, compile_cores=default_cores(), verbose=False, ):
+                                   max_chars_per_file=None, compile_cores=default_cores(), verbose=False, ):
     module_source, chunk_sources, variables = analytic_coo_to_compile_chunks(
         analytic_coo, module_name=module_name, variables=variables,
         max_adds_per_file=max_adds_per_file, max_chars_per_file=max_chars_per_file,
@@ -233,11 +232,9 @@ def write_and_compile_analytic_coo(analytic_coo, build_dir, module_name, variabl
     CPP_COO_CACHE.mkdir(parents=True, exist_ok=True)
     barrett_obj = CPP_COO_CACHE / "Barrett32.o"
 
-    if (
-        not barrett_obj.exists()
-        or barrett_obj.stat().st_mtime < barrett_cpp.stat().st_mtime
-        or barrett_obj.stat().st_mtime < barrett_h.stat().st_mtime
-    ):
+    if (not barrett_obj.exists() or
+            barrett_obj.stat().st_mtime < barrett_cpp.stat().st_mtime or
+            barrett_obj.stat().st_mtime < barrett_h.stat().st_mtime):
         subprocess.run([
             "c++", "-O2", "-g0", "-std=c++17", "-fPIC",
             "-I", str(barrett_dir),

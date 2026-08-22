@@ -24,12 +24,9 @@ def compile_matmul_barrett32(force=False):
     module_obj = CPP_MATMUL_CACHE / "matmul_barrett32.o"
     so_file = CPP_MATMUL_CACHE / f"matmul_barrett32{sysconfig.get_config_var('EXT_SUFFIX')}"
 
-    if (
-        force
-        or not barrett_obj.exists()
-        or barrett_obj.stat().st_mtime < barrett_cpp.stat().st_mtime
-        or barrett_obj.stat().st_mtime < barrett_h.stat().st_mtime
-    ):
+    if (force or not barrett_obj.exists() or
+            barrett_obj.stat().st_mtime < barrett_cpp.stat().st_mtime or
+            barrett_obj.stat().st_mtime < barrett_h.stat().st_mtime):
         subprocess.run([
             "c++", "-O2", "-g0", "-std=c++17", "-fPIC",
             "-I", str(THIS_DIR),
@@ -42,12 +39,9 @@ def compile_matmul_barrett32(force=False):
         text=True,
     ).split()
 
-    if (
-        force
-        or not module_obj.exists()
-        or module_obj.stat().st_mtime < cpp_file.stat().st_mtime
-        or module_obj.stat().st_mtime < barrett_h.stat().st_mtime
-    ):
+    if (force or not module_obj.exists() or
+            module_obj.stat().st_mtime < cpp_file.stat().st_mtime or
+            module_obj.stat().st_mtime < barrett_h.stat().st_mtime):
         subprocess.run([
             "c++", "-O3", "-g0", "-DNDEBUG", "-std=c++17", "-fPIC",
             *pybind11_includes,
