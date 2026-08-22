@@ -26,9 +26,9 @@ def format_elapsed(seconds):
 def timeit(func):
     @functools.wraps(func)
     def wrapper_timeit(*args, **kwargs):
-        enabled = kwargs["verbose"] if "verbose" in kwargs else (
-            len(args) > 0 and getattr(args[0], "verbose", False)
-        )
+        enabled = (
+            kwargs["verbose"] if "verbose" in kwargs else (len(args) > 0 and getattr(args[0], "verbose", False))
+        ) > 0
 
         depth = _timeit_depth.get()
         token = _timeit_depth.set(depth + 1)
@@ -67,7 +67,7 @@ def verbose_lru_cache(_func=None, *, maxsize=128, typed=False, ignore_kwargs=())
             value = cached_func(*args, **kwargs_for_cache)
             hits_after = cached_func.cache_info().hits
 
-            if hits_after > hits_before and self is not None and getattr(self, "verbose", False):
+            if hits_after > hits_before and self is not None and getattr(self, "verbose", False) > 0:
                 tprint(f"[{func.__name__}] - lru cache hit")
 
             return value
