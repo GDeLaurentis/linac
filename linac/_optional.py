@@ -8,6 +8,13 @@ except ImportError:
     GALOIS_FOUND = False
 
 
+try:
+    import flint  # noqa: F401
+    FLINT_FOUND = True
+except ImportError:
+    FLINT_FOUND = False
+
+
 def _cuda_is_available():
     if shutil.which("nvcc") is None:
         return False
