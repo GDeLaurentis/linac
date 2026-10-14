@@ -260,3 +260,42 @@ class AffineIntegerLattice(object):
         new_lattice = IntegerLattice(kernel @ self.lattice._basis, ambient_dimension=self.ambient_dimension)
 
         return AffineIntegerLattice(new_base, new_lattice)
+
+    def intersect(self, other):
+        """Return the intersection of two affine integer lattices, or None if empty."""
+        if self.ambient_dimension != other.ambient_dimension:
+            raise ValueError("Affine lattices must have the same ambient dimension.")
+
+        left_basis = self.lattice.basis
+        right_basis = other.lattice.basis
+        generators = numpy.vstack((left_basis, -right_basis))
+        rhs = other.base - self.base
+
+        if len(generators) == 0:
+            return self if numpy.array_equal(self.base, other.base) else None
+
+        fmpz_mat = _get_fmpz_mat()
+
+        H, T = fmpz_mat(generators.tolist()).hnf(transform=True)
+        H = numpy.asarray([[int(H[i, j]) for j in range(H.ncols())] for i in range(H.nrows())], dtype=numpy.int64)
+        T = numpy.asarray([[int(T[i, j]) for j in range(T.ncols())] for i in range(T.nrows())], dtype=numpy.int64)
+
+        nonzero = numpy.any(H != 0, axis=1)
+        image = IntegerLattice(H[nonzero], ambient_dimension=self.ambient_dimension)
+        coordinates = image.coordinates(rhs)
+
+        if coordinates is None:
+            return None
+
+        transformed_coordinates = numpy.zeros(len(H), dtype=numpy.int64)
+        transformed_coordinates[nonzero] = coordinates
+        solution = transformed_coordinates @ T
+
+        left_coefficients = solution[:self.rank]
+        new_base = self.base + left_coefficients @ self.lattice.basis
+
+        kernel = T[~nonzero]
+        new_generators = kernel[:, :self.rank] @ self.lattice.basis
+        new_lattice = IntegerLattice(new_generators, ambient_dimension=self.ambient_dimension)
+
+        return AffineIntegerLattice(new_base, new_lattice)

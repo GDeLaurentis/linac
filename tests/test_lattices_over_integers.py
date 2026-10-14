@@ -147,3 +147,29 @@ def test_affine_integer_lattice_restrict_point():
     point = AffineIntegerLattice([2, 3])
     assert point.restrict([[1, 1]], [5]) == point
     assert point.restrict([[1, 1]], [6]) is None
+
+
+def test_affine_integer_lattice_intersect_point():
+    left = AffineIntegerLattice([1, 0, -1, -1, -2], IntegerLattice([[0, 1, 0, 0, 0]]))
+    right = AffineIntegerLattice([0, 2, -1, -1, -2], IntegerLattice([[1, 0, 0, 0, 0]]))
+
+    assert left.intersect(right) == AffineIntegerLattice([1, 2, -1, -1, -2])
+
+
+def test_affine_integer_lattice_intersect_positive_rank():
+    left = AffineIntegerLattice([0, 0], IntegerLattice([[1, 0], [0, 2]]))
+    right = AffineIntegerLattice([0, 0], IntegerLattice([[2, 0], [0, 1]]))
+
+    assert left.intersect(right) == AffineIntegerLattice([0, 0], IntegerLattice([[2, 0], [0, 2]]))
+
+
+def test_affine_integer_lattice_intersect_empty():
+    even = AffineIntegerLattice([0], IntegerLattice([[2]]))
+    odd = AffineIntegerLattice([1], IntegerLattice([[2]]))
+
+    assert even.intersect(odd) is None
+
+
+def test_affine_integer_lattice_intersect_dimension_mismatch():
+    with pytest.raises(ValueError):
+        AffineIntegerLattice([0]).intersect(AffineIntegerLattice([0, 0]))
