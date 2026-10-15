@@ -4,6 +4,7 @@
 #define NBR_ROWS {NBR_ROWS}
 #define NBR_COLUMNS {NBR_COLUMNS}            // Pitch - includes padding
 #define TRUE_NBR_COLUMNS {TRUE_NBR_COLUMNS}  // True (logical) number of columns
+#define THRESHOLD {THRESHOLD}
 
 #include <pycuda-complex.hpp>
 #include <stdio.h>
@@ -52,8 +53,8 @@ static constexpr unsig_t prime_u = static_cast<unsig_t>(FIELD_CHARACTERISTIC);
 static constexpr wide_t  prime_w = static_cast<wide_t>(FIELD_CHARACTERISTIC);
 __device__ int tolerance = 0;
 #else
-__device__ double tolerance = {THRESHOLD}; // default is 10^-9
-__device__ double RowScales[8192]; // 2^13
+__device__ double tolerance = THRESHOLD; // default is 10^-9
+__device__ double RowScales[NBR_ROWS];
 #endif
 __device__ unsigned int IndexOfMaximum = 0;
 __device__ unsigned int IndicesOfMaxmiumCandidates[128];
@@ -199,53 +200,28 @@ __device__ void RowReduce(matrix_type *Matrix) {
 
 #if FIELD_CHARACTERISTIC == 0
 __global__ void SetRowScales(matrix_type *Matrix) {
-    __shared__ double sdata[4096];
+    __shared__ double sdata[1024]; // Existing launcher uses at most 1024 threads.
+    unsigned int tid = threadIdx.x;
+    unsigned long int RowId = blockIdx.x;
 
-    int RowId = blockIdx.x;
-    int NbrFoldings = ceil(NbrColumns / (1.0 * blockDim.x) / 2.);
-    int NbrColumnsPerIteration = ceil(NbrColumns / (1.0 * NbrFoldings));
-
-    for (unsigned int r = 0; r < NbrFoldings; r++) {
-        int sdataId = threadIdx.x + r * blockDim.x;
-        int ColumnId = threadIdx.x + r * NbrColumnsPerIteration;
-        int MatrixId1 = RowId * NbrColumns + ColumnId;
-        int MatrixId2 = RowId * NbrColumns + ColumnId + blockDim.x;
-        if (MatrixId2 < RowId * NbrColumns + TrueNbrColumns) {
-            double value1 = abs(Matrix[MatrixId1]);
-            double value2 = abs(Matrix[MatrixId2]);
-            if (value1 > value2) {
-                sdata[sdataId] = value1;
-            } else {
-                sdata[sdataId] = value2;
-            }
-        } else { // This is for odd lengths: the last one doesn't have something to compare it to.
-            sdata[sdataId] = abs(Matrix[MatrixId1]);
-        }
+    double threadMax = 0.0;
+    for (unsigned long int col = tid; col < TrueNbrColumns; col += blockDim.x) {
+        double value = abs(Matrix[RowId * NbrColumns + col]);
+        if (value > threadMax) threadMax = value;
     }
+    sdata[tid] = threadMax;
     __syncthreads();
 
-    for (unsigned int r = 0; r < NbrFoldings; r++) {
-        int sdataId = threadIdx.x + r * blockDim.x;
-        for (unsigned int s = (blockDim.x + 1) / 2; s > 0; (s == 1) ? s = 0 : s = s+1 >> 1) {
-            if ((sdataId < s + r * blockDim.x) && ((sdataId + s) <= NbrColumns / 2) && sdata[sdataId] < sdata[sdataId + s]) {
-                sdata[sdataId] = sdata[sdataId + s];
-            }
-            __syncthreads();
+    for (unsigned int s = (blockDim.x + 1) / 2; s > 0;
+        s = (s == 1) ? 0 : ((s + 1) >> 1)) {
+        if (tid < s && tid + s < blockDim.x &&
+            sdata[tid] < sdata[tid + s]) {
+            sdata[tid] = sdata[tid + s];
         }
+        __syncthreads();
     }
 
-    for (unsigned int s = (NbrFoldings + 1) / 2; s > 0; (s == 1) ? s = 0 : s = s+1 >> 1) {
-        if (threadIdx.x < s) {
-            int sdataId = 0 + s * threadIdx.x * blockDim.x;
-            if (sdata[sdataId] < sdata[sdataId + blockDim.x]) {
-                sdata[sdataId] = sdata[sdataId + blockDim.x];
-            }
-        }
-    }
-
-    if (threadIdx.x == 0) {
-        RowScales[blockIdx.x] = sdata[0];
-    }
+    if (tid == 0) RowScales[RowId] = sdata[0];
 }
 
 __global__ void RescaleRows (matrix_type *Matrix) {
@@ -255,6 +231,8 @@ __global__ void RescaleRows (matrix_type *Matrix) {
         rowScale = RowScales[blockIdx.x];
     }
     __syncthreads();
+
+    if (rowScale == 0.0) return;  // avoid division by zero for zero rows
 
     int RowId = blockIdx.x;
     int NbrFoldings = ceil(NbrColumns / (1.0 * blockDim.x));

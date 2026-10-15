@@ -74,3 +74,38 @@ def test_cuda_row_reduce_threshold(real):
 
     numpy.testing.assert_allclose(tight, numpy.eye(2), atol=1e-10)
     numpy.testing.assert_allclose(loose, [[1., 1.], [0., 0.]], atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "fields", [(0,), (2**31 - 1,), (2**31 - 1, 0)],
+    ids=["float", "ff", "both"]
+)
+def test_cuda_row_reduce_augmented(fields):
+    seed = 0
+    for p in fields:
+        rng = numpy.random.default_rng(seed)
+        n = 512 if p else 128  # Larger FF precursor to expose possible stale shared memory.
+        a = (rng.integers(0, p, (n, n), dtype=numpy.int64) if p
+             else rng.uniform(-0.5, 0.5, (n, n)))
+        b = a @ numpy.ones(n, dtype=a.dtype)
+        if p:
+            b %= p  # int64 safely holds these row sums.
+        result = cuda_row_reduce(numpy.column_stack([a, b]), field_characteristic=p)
+        expected = numpy.column_stack([numpy.eye(n), numpy.ones(n)])
+        if p:
+            numpy.testing.assert_array_equal(result, expected)
+        else:
+            numpy.testing.assert_allclose(result, expected, rtol=1e-8, atol=1e-8)
+
+
+@pytest.mark.skipif(not pycuda_found, reason="pycuda not found")
+@pytest.mark.parametrize("real", [True, False], ids=["real", "complex"])
+@pytest.mark.parametrize("shape", [(2, 3), (8193, 1), (1, 8193)])
+def test_cuda_row_scaling_edges(real, shape):
+    a = numpy.zeros(shape, dtype=numpy.float64 if real else numpy.complex128)
+    a[0, :] = 2
+    expected = numpy.zeros(shape)
+    expected[0, :] = 1
+
+    result = cuda_row_reduce(a, _real=real)
+    numpy.testing.assert_allclose(result, expected, rtol=0, atol=1e-12)
