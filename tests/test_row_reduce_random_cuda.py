@@ -61,3 +61,16 @@ def test_random_cuda_row_reduce_known_res(verbose=True):
 
     known_res = numpy.load(current_dir / 'test_data' / 'known_result_4096_4097_2to32m19.npy')
     assert numpy.all(known_res == rref[:, -1])
+
+
+@pytest.mark.parametrize("real", [True, False], ids=["real", "complex"])
+def test_cuda_row_reduce_threshold(real):
+    a = numpy.array([[1., 1.], [1., 1. + 1e-8]])
+    if not real:
+        a = a * (1 + 1j)
+
+    tight = cuda_row_reduce(a, _real=real, threshold=1e-10)
+    loose = cuda_row_reduce(a, _real=real, threshold=1e-6)
+
+    numpy.testing.assert_allclose(tight, numpy.eye(2), atol=1e-10)
+    numpy.testing.assert_allclose(loose, [[1., 1.], [0., 0.]], atol=1e-6)

@@ -52,7 +52,7 @@ static constexpr unsig_t prime_u = static_cast<unsig_t>(FIELD_CHARACTERISTIC);
 static constexpr wide_t  prime_w = static_cast<wide_t>(FIELD_CHARACTERISTIC);
 __device__ int tolerance = 0;
 #else
-__device__ double tolerance = 0.000000001; // 10^-9
+__device__ double tolerance = {THRESHOLD}; // default is 10^-9
 __device__ double RowScales[8192]; // 2^13
 #endif
 __device__ unsigned int IndexOfMaximum = 0;

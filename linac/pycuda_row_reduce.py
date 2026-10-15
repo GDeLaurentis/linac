@@ -16,7 +16,7 @@ local_directory = os.path.dirname(os.path.abspath(__file__))
 
 
 @timeit
-def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _mod64=None):
+def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _mod64=None, *, threshold=1e-9, _debug=False):
     r"""
     Args:
         matrix (2D numpy.ndarray):
@@ -25,13 +25,19 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
             The characteristic p of the field, or 0 for real and complex matrices.
         verbose (bool, optional, default: False):
             If True, prints additional information.
+        threshold (float, optional, default: 1e-9):
+            Absolute pivot cutoff after initial row normalisation; applies only to floating-point modes.
     """
 
     import pycuda.driver as cuda
     import pycuda.autoinit                     # noqa
     from pycuda.compiler import SourceModule   # noqa
 
-    if False:  # debug - check cuda context per thread/process, useful when parallelising
+    threshold = float(threshold)
+    if not math.isfinite(threshold) or threshold < 0:
+        raise ValueError("threshold must be finite and non-negative")
+
+    if _debug:  # debug - check cuda context per thread/process, useful when parallelising
         print(f"[pid {os.getpid()}] ctx={cuda.Context.get_current()}")
 
     # Compile Cuda Code - sets Cuda* Functions
@@ -48,8 +54,10 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
             _mod64 = False
     else:
         _mod64 = False  # doesn't matter
-        if _real or (_real is None and numpy.max(numpy.vectorize(lambda x: x.imag)(matrix)) == 0):
-            matrix_cpu = numpy.vectorize(lambda x: x.real)(matrix).astype("float64")
+        if matrix.dtype.kind == "O":  # Normalize object arrays, e.g. mpmath numbers or Fractions.
+            matrix = matrix.astype("complex128")
+        if _real or (_real is None and not numpy.any(matrix.imag)):
+            matrix_cpu = matrix.real.astype("float64")
             _real = True
         else:  # runs with complex128
             matrix_cpu = matrix.astype("complex128")
@@ -80,8 +88,8 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
 
     exec(str(cuda_set_vars_and_get_funcs(path_to_cuda_script=local_directory + "/row_reduce.cu",
                                          NBR_ROWS=NbrRows, NBR_COLUMNS=EffNbrColumns, TRUE_NBR_COLUMNS=NbrColumns,
-                                         FIELD_CHARACTERISTIC=field_characteristic, REAL=int(_real), MOD64=int(_mod64),
-                                         EXTENSION='ULL' if _mod64 else 'u')),
+                                         FIELD_CHARACTERISTIC=field_characteristic, THRESHOLD=threshold,
+                                         REAL=int(_real), MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u')),
          locals(), globals())
 
     if field_characteristic == 0:  # Set The Row Scales Array On The Gpu
