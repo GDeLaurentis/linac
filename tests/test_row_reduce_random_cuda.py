@@ -109,3 +109,13 @@ def test_cuda_row_scaling_edges(real, shape):
 
     result = cuda_row_reduce(a, _real=real)
     numpy.testing.assert_allclose(result, expected, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("n", [2048, 2049, 4097])
+def test_cuda_row_reduce_last_row_pivot(n):
+    a = numpy.zeros((n, 1), dtype=numpy.uint32)
+    a[-1, 0] = 1
+    expected = numpy.zeros_like(a)
+    expected[0, 0] = 1
+    result = cuda_row_reduce(a, field_characteristic=2**31 - 1)
+    numpy.testing.assert_array_equal(result, expected)

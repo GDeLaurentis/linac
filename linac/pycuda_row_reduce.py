@@ -42,6 +42,7 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
 
     # Compile Cuda Code - sets Cuda* Functions
     NbrRows, NbrColumns = matrix.shape
+    NbrRowFoldings = number_of_foldings(NbrRows, FoldingMaxLength=2048)
 
     # Push Matrix To Device
     if field_characteristic > 0:
@@ -88,6 +89,7 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
 
     exec(str(cuda_set_vars_and_get_funcs(path_to_cuda_script=local_directory + "/row_reduce.cu",
                                          NBR_ROWS=NbrRows, NBR_COLUMNS=EffNbrColumns, TRUE_NBR_COLUMNS=NbrColumns,
+                                         NBR_ROW_FOLDINGS=NbrRowFoldings,
                                          FIELD_CHARACTERISTIC=field_characteristic, THRESHOLD=threshold,
                                          REAL=int(_real), MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u')),
          locals(), globals())
@@ -110,9 +112,9 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
         # Scaled Partial Pivoting - for finite fields partial rook pivoting would be equally good
         CudaThreadsReduceToMaxIndex(matrix_gpu,  # noqa
                                     block=(int(math.ceil(folded_number_of_columns(NbrRows, FoldingMaxLength=2048) / 2.0)), 1, 1),
-                                    grid=(number_of_foldings(NbrRows, FoldingMaxLength=2048), 1))
-        if number_of_foldings(NbrRows, FoldingMaxLength=2048) > 1:
-            CudaBlocksReduceToMaxIndex(matrix_gpu, block=(int(math.ceil(number_of_foldings(NbrRows, FoldingMaxLength=2048) / 2)), 1, 1), grid=(1, 1))  # noqa
+                                    grid=(NbrRowFoldings, 1))
+        if NbrRowFoldings > 1:
+            CudaBlocksReduceToMaxIndex(matrix_gpu, block=(min(1024, int(math.ceil(NbrRowFoldings / 2.0))), 1, 1), grid=(1, 1))  # noqa
         CudaSwitchRows(matrix_gpu, block=(folded_number_of_columns(NbrColumns), 1, 1), grid=(number_of_foldings(NbrColumns), 1))  # noqa
         time_pivoting[-1] += time.time()
 
