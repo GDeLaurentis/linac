@@ -119,3 +119,27 @@ def test_cuda_row_reduce_last_row_pivot(n):
     expected[0, 0] = 1
     result = cuda_row_reduce(a, field_characteristic=2**31 - 1)
     numpy.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("dtype, p", [
+    (numpy.uint32, 2**31 - 1), (numpy.uint64, 2**61 - 1),
+    (numpy.float64, 0), (numpy.complex128, 0),
+])
+@pytest.mark.parametrize("n", [129, 65537])
+def test_cuda_rescale_nonunit_pivots(dtype, p, n):
+    a = numpy.zeros((3, n), dtype=dtype)
+    a[0, 1], a[0, 3:] = 3, 6
+    a[1, 2], a[1, 3:] = 5, 20
+    if dtype == numpy.complex128:
+        a[0] *= 1 + 1j
+        a[1] *= 2 - 1j
+    a[2] = a[0] + a[1]
+    expected = numpy.zeros_like(a)
+    expected[0, 1], expected[0, 3:] = 1, 2
+    expected[1, 2], expected[1, 3:] = 1, 4
+
+    result = cuda_row_reduce(a, field_characteristic=p)
+    if p:
+        numpy.testing.assert_array_equal(result, expected)
+    else:
+        numpy.testing.assert_allclose(result, expected, rtol=0, atol=1e-12)

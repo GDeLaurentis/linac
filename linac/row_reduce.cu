@@ -50,6 +50,14 @@ __device__ unsigned long int j = 0;  // column counter
 __device__ bool bHeadIsBiggerThanTolerance = true;
 
 #if FIELD_CHARACTERISTIC > 0
+__device__ unsig_t PivotInverse;
+#elif REAL
+__device__ double PivotValue;
+#else
+__device__ double2 PivotValue;  // Plain storage: pycuda::complex has a constructor.
+#endif
+
+#if FIELD_CHARACTERISTIC > 0
 static constexpr unsig_t prime_u = static_cast<unsig_t>(FIELD_CHARACTERISTIC);
 static constexpr wide_t  prime_w = static_cast<wide_t>(FIELD_CHARACTERISTIC);
 __device__ int tolerance = 0;
@@ -118,21 +126,15 @@ __device__ __forceinline__ unsig_t sub_mod(unsig_t a, unsig_t b) {
 
 __device__ void RescaleRow(matrix_type *Matrix) {
     int FoldingLength = blockDim.x;
-    unsigned long int id_i_head = i * NbrColumns + j;
     unsigned long int MaxId     = i * NbrColumns + TrueNbrColumns;
     unsigned long int id        = i * NbrColumns + FoldingLength * blockIdx.x + threadIdx.x;
-#if FIELD_CHARACTERISTIC > 0
-    __shared__ unsig_t shm_inv;
-    if (threadIdx.x == 0) {
-        shm_inv = inv_mod(static_cast<unsig_t>(Matrix[id_i_head]));
-    }
-    __syncthreads();
-#endif
     if (id < MaxId) {
 #if FIELD_CHARACTERISTIC > 0
-        Matrix[id] = mul_mod(Matrix[id], shm_inv);
+        Matrix[id] = mul_mod(Matrix[id], PivotInverse);
+#elif REAL
+        Matrix[id] = Matrix[id] / PivotValue;
 #else
-        Matrix[id] = Matrix[id] / Matrix[id_i_head];
+        Matrix[id] = Matrix[id] / matrix_type(PivotValue.x, PivotValue.y);
 #endif
     }
 }
@@ -386,6 +388,13 @@ __global__ void CompareHeadToTolerance(matrix_type *Matrix) {
     if (MatrixId < MaxMatrixId && abs(Matrix[MatrixId]) > tolerance) {
 #endif
         bHeadIsBiggerThanTolerance = true;
+#if FIELD_CHARACTERISTIC > 0
+        PivotInverse = inv_mod(Matrix[MatrixId]);
+#elif REAL
+        PivotValue = Matrix[MatrixId];
+#else
+        PivotValue = make_double2(Matrix[MatrixId].real(), Matrix[MatrixId].imag());
+#endif
     } else {
         bHeadIsBiggerThanTolerance = false;
     }
