@@ -3,6 +3,7 @@
 #pragma once
 
 #include <iostream>
+#include <cstdint>
 
 //static inline Residu_t minCardinality() { return 1073741823u; }
 //Barrettt<uint64_t, uint64_t>::maxCardinality() { return 2147483647u; } // 2^31 - 1
