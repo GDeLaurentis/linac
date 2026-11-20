@@ -34,6 +34,7 @@ setup(
         "linac.cpp_acceleration": ["Barrett32.h", "Barrett32.cpp", "matmul_barrett32.cpp"],
     },
     install_requires=[
+        'packaging',
         'numpy<2.0',
         'pycoretools',
         'pyadic',
