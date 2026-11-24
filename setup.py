@@ -10,7 +10,8 @@ with (this_directory / "linac" / "version.py").open() as f:
 
 extras = {
     'cuda': [
-        "pycuda<=2025.1.2; python_version<'3.10'",
+        # PyCUDA 2026.1 uses Python 3.10+ union type syntax, breaking Python 3.9.
+        "pycuda<2026; python_version<'3.10'",
         "pycuda; python_version>='3.10'",
     ],
     'dev': ['mpmath', 'galois', 'diskcache', 'pytest', 'pytest-cov', 'flake8'],
@@ -21,7 +22,7 @@ extras['full'] = extras['cuda'] + extras['dev']
 setup(
     name='linac',
     version=version,
-    license='GNU General Public License v3.0',
+    license='GPL-3.0-or-later',
     description='Linear Algebra with CUDA',
     long_description=long_description,
     long_description_content_type='text/markdown',
@@ -34,7 +35,7 @@ setup(
         "linac.cpp_acceleration": ["Barrett32.h", "Barrett32.cpp", "matmul_barrett32.cpp"],
     },
     install_requires=[
-        'numpy<2.0',
+        'numpy',
         'pycoretools',
         'pyadic',
         'syngular',
@@ -44,7 +45,6 @@ setup(
         'Development Status :: 4 - Beta',
         'Intended Audience :: Science/Research',
         'Topic :: Scientific/Engineering :: Physics',
-        'License :: OSI Approved :: GNU General Public License v3 (GPLv3)',
         'Programming Language :: Python :: 3.9',
         'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
