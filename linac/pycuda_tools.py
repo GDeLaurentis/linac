@@ -9,15 +9,23 @@
 
 import math
 import re
+import os
 
+from functools import lru_cache
 from types import SimpleNamespace
 
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
 
 
+@lru_cache(maxsize=16)
+def _compile_cached(source, arch, cache_dir):
+    from pycuda.compiler import compile
+    return compile(source, arch=arch, cache_dir=cache_dir)
+
+
 def cuda_set_vars_and_get_funcs(path_to_cuda_script=None, **kwargs):
-    from pycuda.compiler import SourceModule
+    import pycuda.driver as cuda
 
     cache_dir = kwargs.pop('cache_dir', None)
 
@@ -28,7 +36,9 @@ def cuda_set_vars_and_get_funcs(path_to_cuda_script=None, **kwargs):
         sFile = sFile.replace("{" + var_name + "}", str(value))
 
     # Compile or retrieve cached CUDA binary
-    Module = SourceModule(sFile, cache_dir=cache_dir)
+    arch = "sm_%d%d" % cuda.Context.get_device().compute_capability()
+    effective_cache_dir = cache_dir if cache_dir is not None else os.environ.get("PYCUDA_CACHE_DIR")
+    Module = cuda.module_from_buffer(_compile_cached(sFile, arch, effective_cache_dir))
 
     # Expose CUDA kernels in a Python namespace
     GlobalFunctions = sFile.split("GLOBAL FUNCTIONS")[1].split(r"/*!!!  IMPLEMENTATION ")[0]
