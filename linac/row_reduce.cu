@@ -1,11 +1,6 @@
 #define FIELD_CHARACTERISTIC {FIELD_CHARACTERISTIC}{EXTENSION}
 #define REAL {REAL}
 #define MOD64 {MOD64}
-#define NBR_ROWS {NBR_ROWS}
-#define NBR_ROW_FOLDINGS {NBR_ROW_FOLDINGS}
-#define NBR_COLUMNS {NBR_COLUMNS}            // Pitch - includes padding
-#define TRUE_NBR_COLUMNS {TRUE_NBR_COLUMNS}  // True (logical) number of columns
-#define THRESHOLD {THRESHOLD}
 
 #include <pycuda-complex.hpp>
 #include <stdio.h>
@@ -41,10 +36,11 @@
 
 // DEVICE VARIABLES
 
-__device__ __constant__ unsigned long int NbrRows = static_cast<unsigned long int>(NBR_ROWS);
-__device__ __constant__ unsigned long int NbrColumns = static_cast<unsigned long int>(NBR_COLUMNS);
-__device__ __constant__ unsigned long int TrueNbrColumns = static_cast<unsigned long int>(TRUE_NBR_COLUMNS);
-__device__ __constant__ unsigned long int MaxMatrixId = static_cast<unsigned long int>(NBR_ROWS) * static_cast<unsigned long int>(NBR_COLUMNS);
+__device__ __constant__ unsigned long int NbrRows;
+__device__ __constant__ unsigned long int NbrColumns;      // Pitch, in elements - includes padding
+__device__ __constant__ unsigned long int TrueNbrColumns;  // Logical number of columns
+__device__ __constant__ unsigned long int MaxMatrixId;
+__device__ __constant__ unsigned long int NbrRowFoldings;
 __device__ unsigned long int i = 0;  // row counter
 __device__ unsigned long int j = 0;  // column counter
 __device__ bool bHeadIsBiggerThanTolerance = true;
@@ -62,11 +58,11 @@ static constexpr unsig_t prime_u = static_cast<unsig_t>(FIELD_CHARACTERISTIC);
 static constexpr wide_t  prime_w = static_cast<wide_t>(FIELD_CHARACTERISTIC);
 __device__ int tolerance = 0;
 #else
-__device__ double tolerance = THRESHOLD; // default is 10^-9
-__device__ double RowScales[NBR_ROWS];
+__device__ double tolerance;
+__device__ double *RowScales;
 #endif
 __device__ unsigned long int IndexOfMaximum = 0;
-__device__ unsigned long int IndicesOfMaxmiumCandidates[NBR_ROW_FOLDINGS];
+__device__ unsigned long int *IndicesOfMaxmiumCandidates;
 
 // DEVICE FUNCTIONS
 
@@ -338,7 +334,7 @@ __global__ void BlocksReduceToMaxIndex(matrix_type *Matrix) {
     idata[tid] = NbrRows;  // marks a thread with no valid block candidate
 
     // Consecutive threads read consecutive candidates on each iteration.
-    for (unsigned int candidate = tid; candidate < NBR_ROW_FOLDINGS; candidate += blockDim.x) {
+    for (unsigned int candidate = tid; candidate < NbrRowFoldings; candidate += blockDim.x) {
         unsigned long int RowId = IndicesOfMaxmiumCandidates[candidate];
         if (RowId >= i && RowId < NbrRows) {
             unsigned long int MatrixId = RowId * NbrColumns + j;

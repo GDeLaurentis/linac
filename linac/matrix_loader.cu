@@ -1,10 +1,6 @@
 #define FIELD_CHARACTERISTIC {FIELD_CHARACTERISTIC}{EXTENSION}
 #define REAL {REAL}
 #define MOD64 {MOD64}
-#define NBR_ROWS {NBR_ROWS}
-#define NBR_COLUMNS {NBR_COLUMNS}
-#define BASIS_LENGTH {BASIS_LENGTH}
-#define DEGREE {DEGREE}
 
 #include <pycuda-complex.hpp>
 #include <stdio.h>
@@ -35,11 +31,11 @@
 
 // DEVICE VARIABLES
 
-__device__ __constant__ unsigned long int basis_length = BASIS_LENGTH;
-__device__ __constant__ unsigned long int degree = DEGREE;
-__device__ __constant__ unsigned long int NbrRows = NBR_ROWS;
-__device__ __constant__ unsigned long int NbrColumns = NBR_COLUMNS;
-__device__ __constant__ unsigned long int MaxMatrixId = NBR_ROWS * NBR_COLUMNS;
+__device__ __constant__ unsigned long int basis_length;
+__device__ __constant__ unsigned long int degree;
+__device__ __constant__ unsigned long int NbrRows;
+__device__ __constant__ unsigned long int NbrColumns;
+__device__ __constant__ unsigned long int MaxMatrixId;
 
 #if FIELD_CHARACTERISTIC > 0
 __device__ __constant__ unsig_t prime = FIELD_CHARACTERISTIC;
@@ -86,7 +82,7 @@ __device__ __forceinline__ cuDoubleComplex mul(cuDoubleComplex a, cuDoubleComple
 // GLOBAL FUNCTIONS
 
 __global__ void LoadMatrix (matrix_type *matrix, matrix_type *bases, int *indices) {
-    __shared__ matrix_type basis[BASIS_LENGTH];
+    extern __shared__ matrix_type basis[];
 
     int FoldingLength = blockDim.x;
     int NbrFoldings = ceil(NbrColumns / (1.0 * FoldingLength));

@@ -6,6 +6,8 @@ import math
 import time
 import numpy
 
+from types import SimpleNamespace
+
 from linac.pycuda_tools import cuda_set_vars_and_get_funcs, number_of_foldings, folded_number_of_columns, round_to_multiple_of
 from linac.timeit_decorator import timeit
 
@@ -40,7 +42,7 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
     if _debug:  # debug - check cuda context per thread/process, useful when parallelising
         print(f"[pid {os.getpid()}] ctx={cuda.Context.get_current()}")
 
-    # Compile Cuda Code - sets Cuda* Functions
+    # Compile Cuda Code - sets Cuda.* Functions
     NbrRows, NbrColumns = matrix.shape
     NbrRowFoldings = number_of_foldings(NbrRows, FoldingMaxLength=2048)
 
@@ -87,16 +89,32 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
     matrix_copier.height = height
     matrix_copier(aligned=True)
 
+    kernels = {}
     exec(str(cuda_set_vars_and_get_funcs(path_to_cuda_script=local_directory + "/row_reduce.cu",
-                                         NBR_ROWS=NbrRows, NBR_COLUMNS=EffNbrColumns, TRUE_NBR_COLUMNS=NbrColumns,
-                                         NBR_ROW_FOLDINGS=NbrRowFoldings,
-                                         FIELD_CHARACTERISTIC=field_characteristic, THRESHOLD=threshold,
+                                         FIELD_CHARACTERISTIC=field_characteristic,
                                          REAL=int(_real), MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u')),
-         locals(), globals())
+         locals(), kernels)
+    Cuda = SimpleNamespace(**kernels)
+
+    index_size = Cuda.Module.get_global('IndexOfMaximum')[1]  # used to recover the type, `unsigned long int`
+    indices_of_maximum_candidates_gpu = cuda.mem_alloc(NbrRowFoldings * index_size)
+    runtime_vars = {
+        'NbrRows': NbrRows, 'NbrColumns': EffNbrColumns, 'TrueNbrColumns': NbrColumns,
+        'MaxMatrixId': NbrRows * EffNbrColumns, 'NbrRowFoldings': NbrRowFoldings,
+        'IndicesOfMaxmiumCandidates': int(indices_of_maximum_candidates_gpu),
+    }
+    if field_characteristic == 0:
+        row_scales_gpu = cuda.mem_alloc(NbrRows * numpy.dtype('float64').itemsize)
+        runtime_vars['RowScales'] = int(row_scales_gpu)
+        cuda.memcpy_htod(Cuda.Module.get_global('tolerance')[0], numpy.array(threshold, dtype='float64'))
+
+    for name, value in runtime_vars.items():
+        address, size = Cuda.Module.get_global(name)
+        cuda.memcpy_htod(address, numpy.array(value, dtype=f'u{size}'))
 
     if field_characteristic == 0:  # Set The Row Scales Array On The Gpu
-        CudaSetRowScales(matrix_gpu, block=(int(math.ceil(folded_number_of_columns(EffNbrColumns, FoldingMaxLength=2048) / 2.0)), 1, 1), grid=(NbrRows, 1))  # noqa
-        CudaRescaleRows(matrix_gpu, block=(int(math.ceil(folded_number_of_columns(EffNbrColumns))), 1, 1), grid=(NbrRows, 1))  # noqa
+        Cuda.SetRowScales(matrix_gpu, block=(int(math.ceil(folded_number_of_columns(EffNbrColumns, FoldingMaxLength=2048) / 2.0)), 1, 1), grid=(NbrRows, 1))
+        Cuda.RescaleRows(matrix_gpu, block=(int(math.ceil(folded_number_of_columns(EffNbrColumns))), 1, 1), grid=(NbrRows, 1))
 
     time_on_gpu, time_pivoting, time_compare, time_rescale, time_reduce, time_increment = [], [], [], [], [], []
 
@@ -110,32 +128,32 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
 
         time_pivoting += [-time.time()]
         # Scaled Partial Pivoting - for finite fields partial rook pivoting would be equally good
-        CudaThreadsReduceToMaxIndex(matrix_gpu,  # noqa
-                                    block=(int(math.ceil(folded_number_of_columns(NbrRows, FoldingMaxLength=2048) / 2.0)), 1, 1),
-                                    grid=(NbrRowFoldings, 1))
+        Cuda.ThreadsReduceToMaxIndex(matrix_gpu,
+                                     block=(int(math.ceil(folded_number_of_columns(NbrRows, FoldingMaxLength=2048) / 2.0)), 1, 1),
+                                     grid=(NbrRowFoldings, 1))
         if NbrRowFoldings > 1:
-            CudaBlocksReduceToMaxIndex(matrix_gpu, block=(min(1024, int(math.ceil(NbrRowFoldings / 2.0))), 1, 1), grid=(1, 1))  # noqa
-        CudaSwitchRows(matrix_gpu, block=(folded_number_of_columns(NbrColumns), 1, 1), grid=(number_of_foldings(NbrColumns), 1))  # noqa
+            Cuda.BlocksReduceToMaxIndex(matrix_gpu, block=(min(1024, int(math.ceil(NbrRowFoldings / 2.0))), 1, 1), grid=(1, 1))
+        Cuda.SwitchRows(matrix_gpu, block=(folded_number_of_columns(NbrColumns), 1, 1), grid=(number_of_foldings(NbrColumns), 1))
         time_pivoting[-1] += time.time()
 
         time_compare += [-time.time()]
-        CudaCompareHeadToTolerance(matrix_gpu, block=(1, 1, 1), grid=(1, 1))  # noqa
+        Cuda.CompareHeadToTolerance(matrix_gpu, block=(1, 1, 1), grid=(1, 1))
         time_compare[-1] += time.time()
 
         time_rescale += [-time.time()]
-        CudaConditionalRescaleRow(matrix_gpu, block=(folded_number_of_columns(NbrColumns), 1, 1), grid=(number_of_foldings(NbrColumns), 1))  # noqa
+        Cuda.ConditionalRescaleRow(matrix_gpu, block=(folded_number_of_columns(NbrColumns), 1, 1), grid=(number_of_foldings(NbrColumns), 1))
         time_rescale[-1] += time.time()
 
         if i == NbrColumns:
             break
 
         time_reduce += [-time.time()]
-        CudaConditionalRowReduce(matrix_gpu, block=(round_to_multiple_of(folded_number_of_columns(EffNbrColumns - i, 512), 32), 1, 1), grid=(NbrRows, 1))  # noqa
+        Cuda.ConditionalRowReduce(matrix_gpu, block=(round_to_multiple_of(folded_number_of_columns(EffNbrColumns - i, 512), 32), 1, 1), grid=(NbrRows, 1))
         time_reduce[-1] += time.time()
 
         time_increment += [-time.time()]
         # Increment Mirrored Counters
-        CudaIncrementCounters(block=(1, 1, 1), grid=(1, 1))  # noqa
+        Cuda.IncrementCounters(block=(1, 1, 1), grid=(1, 1))
         time_increment[-1] += time.time()
 
         time_on_gpu[-1] += time.time()

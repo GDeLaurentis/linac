@@ -15,11 +15,7 @@ import re
 
 
 def cuda_set_vars_and_get_funcs(path_to_cuda_script=None, **kwargs):
-    if 'cache_dir' in kwargs.keys():
-        # default appears to be ~/.cache/pycuda/compiler-cache-v1
-        cache_dir = kwargs.pop('cache_dir')
-    else:
-        cache_dir = False
+    cache_dir = kwargs.pop('cache_dir', None)  # default should be ~/.cache/pycuda/compiler-cache-v1
 
     # Set Variables
     oFile = open(path_to_cuda_script, "r")
@@ -29,7 +25,7 @@ def cuda_set_vars_and_get_funcs(path_to_cuda_script=None, **kwargs):
     oFile.close()
 
     # Get Exectuable
-    sCommand = f"mod = SourceModule(str(\"\"\"{sFile}\"\"\"), cache_dir={cache_dir})\n\n"
+    sCommand = f"Module = SourceModule(str(\"\"\"{sFile}\"\"\"), cache_dir={cache_dir!r})\n\n"
     GlobalFunctions = sCommand.split("GLOBAL FUNCTIONS")[1].split(r"/*!!!  IMPLEMENTATION ")[0]
     last_preprocessor_condition = True
     for line in GlobalFunctions.split("\n"):
@@ -44,7 +40,7 @@ def cuda_set_vars_and_get_funcs(path_to_cuda_script=None, **kwargs):
             last_preprocessor_condition = True
         elif last_preprocessor_condition is True:
             FunctionName = re.findall(r"(?:int)|(?:void) (.*) (?:\(.*)", line)[0]
-            sCommand += "Cuda{} = mod.get_function(str(\"{}\"))\n".format(FunctionName, FunctionName)
+            sCommand += "{} = Module.get_function(str(\"{}\"))\n".format(FunctionName, FunctionName)
 
     return sCommand
 
