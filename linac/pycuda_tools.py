@@ -10,39 +10,47 @@
 import math
 import re
 
+from types import SimpleNamespace
+
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
 
 
 def cuda_set_vars_and_get_funcs(path_to_cuda_script=None, **kwargs):
-    cache_dir = kwargs.pop('cache_dir', None)  # default should be ~/.cache/pycuda/compiler-cache-v1
+    from pycuda.compiler import SourceModule
 
-    # Set Variables
-    oFile = open(path_to_cuda_script, "r")
-    sFile = oFile.read()
-    for var_name in kwargs:
-        sFile = sFile.replace("{" + var_name + "}", str(kwargs[var_name]))
-    oFile.close()
+    cache_dir = kwargs.pop('cache_dir', None)
 
-    # Get Exectuable
-    sCommand = f"Module = SourceModule(str(\"\"\"{sFile}\"\"\"), cache_dir={cache_dir!r})\n\n"
-    GlobalFunctions = sCommand.split("GLOBAL FUNCTIONS")[1].split(r"/*!!!  IMPLEMENTATION ")[0]
+    # Set compile-time variables
+    with open(path_to_cuda_script, "r") as f:
+        sFile = f.read()
+    for var_name, value in kwargs.items():
+        sFile = sFile.replace("{" + var_name + "}", str(value))
+
+    # Compile or retrieve cached CUDA binary
+    Module = SourceModule(sFile, cache_dir=cache_dir)
+
+    # Expose CUDA kernels in a Python namespace
+    GlobalFunctions = sFile.split("GLOBAL FUNCTIONS")[1].split(r"/*!!!  IMPLEMENTATION ")[0]
+    kernels = {'Module': Module}
+
     last_preprocessor_condition = True
     for line in GlobalFunctions.split("\n"):
-        if line == "":
+        line = line.strip()
+        if not line:
             continue
-        elif line[0:3] == "#if":
-            condition = line.replace("#if", "")
+        elif line.startswith("#if"):
+            condition = line.replace("#if", "", 1)
             last_preprocessor_condition = eval(re.sub("([A-Z_]+)", lambda match: str(kwargs.get(match.group())), condition))
         elif line == "#else":
             last_preprocessor_condition = not last_preprocessor_condition
         elif line == "#endif":
             last_preprocessor_condition = True
-        elif last_preprocessor_condition is True:
-            FunctionName = re.findall(r"(?:int)|(?:void) (.*) (?:\(.*)", line)[0]
-            sCommand += "{} = Module.get_function(str(\"{}\"))\n".format(FunctionName, FunctionName)
+        elif last_preprocessor_condition:
+            FunctionName = re.search(r"\b(?:void|int)\s+(\w+)\s*\(", line).group(1)
+            kernels[FunctionName] = Module.get_function(FunctionName)
 
-    return sCommand
+    return SimpleNamespace(**kernels)
 
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #

@@ -6,8 +6,6 @@ import math
 import time
 import numpy
 
-from types import SimpleNamespace
-
 from linac.pycuda_tools import cuda_set_vars_and_get_funcs, number_of_foldings, folded_number_of_columns, round_to_multiple_of
 from linac.timeit_decorator import timeit
 
@@ -89,12 +87,8 @@ def cuda_row_reduce(matrix, field_characteristic=0, verbose=False, _real=None, _
     matrix_copier.height = height
     matrix_copier(aligned=True)
 
-    kernels = {}
-    exec(str(cuda_set_vars_and_get_funcs(path_to_cuda_script=local_directory + "/row_reduce.cu",
-                                         FIELD_CHARACTERISTIC=field_characteristic,
-                                         REAL=int(_real), MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u')),
-         locals(), kernels)
-    Cuda = SimpleNamespace(**kernels)
+    Cuda = cuda_set_vars_and_get_funcs(path_to_cuda_script=local_directory + "/row_reduce.cu", FIELD_CHARACTERISTIC=field_characteristic,
+                                       REAL=int(_real), MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u')
 
     index_size = Cuda.Module.get_global('IndexOfMaximum')[1]  # used to recover the type, `unsigned long int`
     indices_of_maximum_candidates_gpu = cuda.mem_alloc(NbrRowFoldings * index_size)

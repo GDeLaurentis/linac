@@ -14,7 +14,6 @@ import time
 from operator import mul
 from functools import reduce
 from copy import deepcopy
-from types import SimpleNamespace
 from pycoretools import flatten
 from pyadic import ModP
 
@@ -80,13 +79,9 @@ def cuda_load_matrix(bases, lindices, shape=None, field_characteristic=0, _real=
 
     time_compiling += [-time.time()]
     # Compile Cuda Code
-    kernels = {}
-    exec(str(cuda_set_vars_and_get_funcs(
-        path_to_cuda_script=local_directory + "/matrix_loader.cu",
-        FIELD_CHARACTERISTIC=field_characteristic,
-        REAL=int(_real), MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u', )),
-        locals(), kernels)
-    Cuda = SimpleNamespace(**kernels)
+    Cuda = cuda_set_vars_and_get_funcs(path_to_cuda_script=local_directory + "/matrix_loader.cu",
+                                       FIELD_CHARACTERISTIC=field_characteristic, REAL=int(_real),
+                                       MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u')
     time_compiling[-1] += time.time()
 
     time_allocating += [-time.time()]
