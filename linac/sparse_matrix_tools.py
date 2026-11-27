@@ -32,11 +32,11 @@ def coo_from_matrix(matrix):
     return coo
 
 
-def matrix_from_coo(coo):
+def matrix_from_coo(coo, dtype=object):
     """Converts a COO dictionary back to a numpy array."""
     rows = max([row for row, column in coo.keys()]) + 1
     columns = max([column for row, column in coo.keys()]) + 1
-    matrix = numpy.zeros((rows, columns), dtype=object)
+    matrix = numpy.zeros((rows, columns), dtype=dtype)
     for key in coo.keys():
         matrix[key] = coo[key]
     return matrix

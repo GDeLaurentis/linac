@@ -18,6 +18,31 @@ with the exception that new major versions may also accompany paper releases.
 ### Deprecated
 
 
+## [1.1.0] - 2026-11-27
+
+### Added
+
+- [WIP] Integer and affine lattice utilities, including lattice intersection.
+- [WIP] C++ acceleration for analytic expression evaluation, including a virtual-machine backend.
+- Additional regression tests for CUDA row reduction, compilation caching, pivoting, and concurrent C++ operations.
+
+### Changed
+
+- Reworked CUDA meta-programming to compile kernels independently of matrix dimensions.
+- Re-enabled PyCUDA compilation caching and added in-memory caching of compiled CUDA binaries.
+- Improved CUDA compilation helpers and removed the need for dynamic `exec` calls.
+- Modernised dependencies, packaging, and continuous integration, including NumPy 2 compatibility.
+- Exposed the CUDA floating-point pivot threshold and improved floating-point input conversion.
+
+### Fixed
+
+- CUDA race conditions during pivot-row rescaling.
+- CUDA pivot-search indexing and empty-block handling.
+- Floating-point row scaling and fixed-size buffer limitations.
+- Concurrency issues in C++-accelerated matrix multiplication.
+- Prevented incompatible rescaling options for finite-field arithmetic.
+
+
 ## [1.0.1] - 2026-05-21
 
 ### Fixed
@@ -41,6 +66,7 @@ with the exception that new major versions may also accompany paper releases.
 - Linear-algebra utilities, including `pivot_columns_from_row_reduced_echelon_form` and `canonical_kernel_from_row_reduced_echelon_form`.
 
 
-[unreleased]: https://github.com/GDeLaurentis/linac/compare/v1.0.1...HEAD
-[1.0.1]: https://github.com/GDeLaurentis/lips/compare/v1.0.0...v1.0.1
+[unreleased]: https://github.com/GDeLaurentis/linac/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/GDeLaurentis/linac/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/GDeLaurentis/linac/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/GDeLaurentis/linac/releases/tag/v1.0.0

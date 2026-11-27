@@ -29,7 +29,7 @@ def row_reduce(matrix, pivoting=1, scaling=True, reduced_echelon=True, threshold
     (i, j) = (0, 0)
     variable_order = list(range(matrix.shape[1]))
 
-    if scaling is True:
+    if scaling and prime is None:
         row_scales = abs(matrix).max(axis=1, keepdims=True)
         matrix = matrix / row_scales
     if prime is not None:

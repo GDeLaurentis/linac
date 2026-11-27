@@ -79,16 +79,21 @@ def cuda_load_matrix(bases, lindices, shape=None, field_characteristic=0, _real=
 
     time_compiling += [-time.time()]
     # Compile Cuda Code
-    exec(str(cuda_set_vars_and_get_funcs(
-        path_to_cuda_script=local_directory + "/matrix_loader.cu",
-        FIELD_CHARACTERISTIC=field_characteristic,
-        REAL=int(_real), MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u',
-        BASIS_LENGTH=len(bases[0]), NBR_ROWS=nRows,
-        NBR_COLUMNS=nColumns, DEGREE=len(lindices[0]), )),
-        locals(), globals())
+    Cuda = cuda_set_vars_and_get_funcs(path_to_cuda_script=local_directory + "/matrix_loader.cu",
+                                       FIELD_CHARACTERISTIC=field_characteristic, REAL=int(_real),
+                                       MOD64=int(_mod64), EXTENSION='ULL' if _mod64 else 'u')
     time_compiling[-1] += time.time()
 
     time_allocating += [-time.time()]
+
+    # run-time variables
+    runtime_vars = {
+        'NbrRows': nRows, 'NbrColumns': nColumns, 'MaxMatrixId': nRows * nColumns,
+        'degree': len(lindices[0]), 'basis_length': len(bases[0]),
+    }
+    for name, value in runtime_vars.items():
+        address, size = Cuda.Module.get_global(name)
+        cuda.memcpy_htod(address, numpy.array(value, dtype=f'u{size}'))
 
     # Push Bases And Indices To Device
     bases = bases.astype(dtype)
@@ -106,7 +111,8 @@ def cuda_load_matrix(bases, lindices, shape=None, field_characteristic=0, _real=
 
     time_reducing += [-time.time()]
     # Load Matrix On GPGPU
-    CudaLoadMatrix(matrix_gpu, bases_gpu, lindices_gpu, block=(folded_number_of_columns(nColumns), 1, 1), grid=(nRows, 1))  # noqa
+    Cuda.LoadMatrix(matrix_gpu, bases_gpu, lindices_gpu, block=(folded_number_of_columns(nColumns), 1, 1), grid=(nRows, 1),
+                    shared=len(bases[0]) * numpy.dtype(dtype).itemsize)
     time_reducing[-1] += time.time()
 
     time_allocating += [-time.time()]

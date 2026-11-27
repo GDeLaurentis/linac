@@ -1,9 +1,6 @@
 #define FIELD_CHARACTERISTIC {FIELD_CHARACTERISTIC}{EXTENSION}
 #define REAL {REAL}
 #define MOD64 {MOD64}
-#define NBR_ROWS {NBR_ROWS}
-#define NBR_COLUMNS {NBR_COLUMNS}            // Pitch - includes padding
-#define TRUE_NBR_COLUMNS {TRUE_NBR_COLUMNS}  // True (logical) number of columns
 
 #include <pycuda-complex.hpp>
 #include <stdio.h>
@@ -39,24 +36,33 @@
 
 // DEVICE VARIABLES
 
-__device__ __constant__ unsigned long int NbrRows = static_cast<unsigned long int>(NBR_ROWS);
-__device__ __constant__ unsigned long int NbrColumns = static_cast<unsigned long int>(NBR_COLUMNS);
-__device__ __constant__ unsigned long int TrueNbrColumns = static_cast<unsigned long int>(TRUE_NBR_COLUMNS);
-__device__ __constant__ unsigned long int MaxMatrixId = static_cast<unsigned long int>(NBR_ROWS) * static_cast<unsigned long int>(NBR_COLUMNS);
+__device__ __constant__ unsigned long int NbrRows;
+__device__ __constant__ unsigned long int NbrColumns;      // Pitch, in elements - includes padding
+__device__ __constant__ unsigned long int TrueNbrColumns;  // Logical number of columns
+__device__ __constant__ unsigned long int MaxMatrixId;
+__device__ __constant__ unsigned long int NbrRowFoldings;
 __device__ unsigned long int i = 0;  // row counter
 __device__ unsigned long int j = 0;  // column counter
 __device__ bool bHeadIsBiggerThanTolerance = true;
+
+#if FIELD_CHARACTERISTIC > 0
+__device__ unsig_t PivotInverse;
+#elif REAL
+__device__ double PivotValue;
+#else
+__device__ double2 PivotValue;  // Plain storage: pycuda::complex has a constructor.
+#endif
 
 #if FIELD_CHARACTERISTIC > 0
 static constexpr unsig_t prime_u = static_cast<unsig_t>(FIELD_CHARACTERISTIC);
 static constexpr wide_t  prime_w = static_cast<wide_t>(FIELD_CHARACTERISTIC);
 __device__ int tolerance = 0;
 #else
-__device__ double tolerance = 0.000000001; // 10^-9
-__device__ double RowScales[8192]; // 2^13
+__device__ double tolerance;
+__device__ double *RowScales;
 #endif
-__device__ unsigned int IndexOfMaximum = 0;
-__device__ unsigned int IndicesOfMaxmiumCandidates[128];
+__device__ unsigned long int IndexOfMaximum = 0;
+__device__ unsigned long int *IndicesOfMaxmiumCandidates;
 
 // DEVICE FUNCTIONS
 
@@ -116,21 +122,15 @@ __device__ __forceinline__ unsig_t sub_mod(unsig_t a, unsig_t b) {
 
 __device__ void RescaleRow(matrix_type *Matrix) {
     int FoldingLength = blockDim.x;
-    unsigned long int id_i_head = i * NbrColumns + j;
     unsigned long int MaxId     = i * NbrColumns + TrueNbrColumns;
     unsigned long int id        = i * NbrColumns + FoldingLength * blockIdx.x + threadIdx.x;
-#if FIELD_CHARACTERISTIC > 0
-    __shared__ unsig_t shm_inv;
-    if (threadIdx.x == 0) {
-        shm_inv = inv_mod(static_cast<unsig_t>(Matrix[id_i_head]));
-    }
-    __syncthreads();
-#endif
     if (id < MaxId) {
 #if FIELD_CHARACTERISTIC > 0
-        Matrix[id] = mul_mod(Matrix[id], shm_inv);
+        Matrix[id] = mul_mod(Matrix[id], PivotInverse);
+#elif REAL
+        Matrix[id] = Matrix[id] / PivotValue;
 #else
-        Matrix[id] = Matrix[id] / Matrix[id_i_head];
+        Matrix[id] = Matrix[id] / matrix_type(PivotValue.x, PivotValue.y);
 #endif
     }
 }
@@ -199,53 +199,28 @@ __device__ void RowReduce(matrix_type *Matrix) {
 
 #if FIELD_CHARACTERISTIC == 0
 __global__ void SetRowScales(matrix_type *Matrix) {
-    __shared__ double sdata[4096];
+    __shared__ double sdata[1024]; // Existing launcher uses at most 1024 threads.
+    unsigned int tid = threadIdx.x;
+    unsigned long int RowId = blockIdx.x;
 
-    int RowId = blockIdx.x;
-    int NbrFoldings = ceil(NbrColumns / (1.0 * blockDim.x) / 2.);
-    int NbrColumnsPerIteration = ceil(NbrColumns / (1.0 * NbrFoldings));
-
-    for (unsigned int r = 0; r < NbrFoldings; r++) {
-        int sdataId = threadIdx.x + r * blockDim.x;
-        int ColumnId = threadIdx.x + r * NbrColumnsPerIteration;
-        int MatrixId1 = RowId * NbrColumns + ColumnId;
-        int MatrixId2 = RowId * NbrColumns + ColumnId + blockDim.x;
-        if (MatrixId2 < RowId * NbrColumns + TrueNbrColumns) {
-            double value1 = abs(Matrix[MatrixId1]);
-            double value2 = abs(Matrix[MatrixId2]);
-            if (value1 > value2) {
-                sdata[sdataId] = value1;
-            } else {
-                sdata[sdataId] = value2;
-            }
-        } else { // This is for odd lengths: the last one doesn't have something to compare it to.
-            sdata[sdataId] = abs(Matrix[MatrixId1]);
-        }
+    double threadMax = 0.0;
+    for (unsigned long int col = tid; col < TrueNbrColumns; col += blockDim.x) {
+        double value = abs(Matrix[RowId * NbrColumns + col]);
+        if (value > threadMax) threadMax = value;
     }
+    sdata[tid] = threadMax;
     __syncthreads();
 
-    for (unsigned int r = 0; r < NbrFoldings; r++) {
-        int sdataId = threadIdx.x + r * blockDim.x;
-        for (unsigned int s = (blockDim.x + 1) / 2; s > 0; (s == 1) ? s = 0 : s = s+1 >> 1) {
-            if ((sdataId < s + r * blockDim.x) && ((sdataId + s) <= NbrColumns / 2) && sdata[sdataId] < sdata[sdataId + s]) {
-                sdata[sdataId] = sdata[sdataId + s];
-            }
-            __syncthreads();
+    for (unsigned int s = (blockDim.x + 1) / 2; s > 0;
+        s = (s == 1) ? 0 : ((s + 1) >> 1)) {
+        if (tid < s && tid + s < blockDim.x &&
+            sdata[tid] < sdata[tid + s]) {
+            sdata[tid] = sdata[tid + s];
         }
+        __syncthreads();
     }
 
-    for (unsigned int s = (NbrFoldings + 1) / 2; s > 0; (s == 1) ? s = 0 : s = s+1 >> 1) {
-        if (threadIdx.x < s) {
-            int sdataId = 0 + s * threadIdx.x * blockDim.x;
-            if (sdata[sdataId] < sdata[sdataId + blockDim.x]) {
-                sdata[sdataId] = sdata[sdataId + blockDim.x];
-            }
-        }
-    }
-
-    if (threadIdx.x == 0) {
-        RowScales[blockIdx.x] = sdata[0];
-    }
+    if (tid == 0) RowScales[RowId] = sdata[0];
 }
 
 __global__ void RescaleRows (matrix_type *Matrix) {
@@ -255,6 +230,8 @@ __global__ void RescaleRows (matrix_type *Matrix) {
         rowScale = RowScales[blockIdx.x];
     }
     __syncthreads();
+
+    if (rowScale == 0.0) return;  // avoid division by zero for zero rows
 
     int RowId = blockIdx.x;
     int NbrFoldings = ceil(NbrColumns / (1.0 * blockDim.x));
@@ -290,26 +267,28 @@ __global__ void ThreadsReduceToMaxIndex(matrix_type *Matrix) {
 #else
     __shared__ matrix_type sdata[1024];
 #endif
-    __shared__ int idata[1024];
+    __shared__ unsigned long int idata[1024];
 
     // blockDim is (len+1)/2
-    
-    int NbrFoldings = gridDim.x;
-    int tid = threadIdx.x;
+
+    unsigned int NbrFoldings = gridDim.x;
+    unsigned int tid = threadIdx.x;
     sdata[tid] = 0;
-    int RowId1 = tid + i;                      // ColumnId is always j
-    int RowId2 = RowId1 + blockDim.x;          // ColumnId is always j
-    unsigned long int MatrixId1 = RowId1 * NbrColumns + j;
-    unsigned long int MatrixId2 = RowId2 * NbrColumns + j;
+    idata[tid] = NbrRows;  // marks a thread/block with no remaining row
+
+    unsigned long int RowId1 = i + tid + 2UL * blockDim.x * blockIdx.x;  // ColumnId is j
+    unsigned long int RowId2 = RowId1 + blockDim.x;
     if (RowId2 < NbrRows) {
+        unsigned long int MatrixId1 = RowId1 * NbrColumns + j;
+        unsigned long int MatrixId2 = RowId2 * NbrColumns + j;
 #if FIELD_CHARACTERISTIC == 0
         double value1 = abs(Matrix[MatrixId1]);
         double value2 = abs(Matrix[MatrixId2]);
 #else
         matrix_type value1 = Matrix[MatrixId1];
-        matrix_type value2 = Matrix[MatrixId2];	
+        matrix_type value2 = Matrix[MatrixId2];
 #endif
-        if (value1 > value2){
+        if (value1 > value2) {
             idata[tid] = RowId1;
             sdata[tid] = value1;
         } else {
@@ -317,6 +296,7 @@ __global__ void ThreadsReduceToMaxIndex(matrix_type *Matrix) {
             sdata[tid] = value2;
         }
     } else if (RowId1 < NbrRows) {
+        unsigned long int MatrixId1 = RowId1 * NbrColumns + j;
         idata[tid] = RowId1;
 #if FIELD_CHARACTERISTIC == 0
         sdata[tid] = abs(Matrix[MatrixId1]);
@@ -326,15 +306,15 @@ __global__ void ThreadsReduceToMaxIndex(matrix_type *Matrix) {
     }
     __syncthreads();
 
-    for (unsigned int s = (blockDim.x + 1) / 2; s > 0; (s == 1) ? s = 0 : s = s+1 >> 1) {
-        if ((tid < s) && ((tid + s) < blockDim.x) && (sdata[tid] < sdata[tid + s])){
+    for (unsigned int s = (blockDim.x + 1) / 2; s > 0; s = (s == 1) ? 0 : ((s + 1) >> 1)) {
+        if (tid < s && tid + s < blockDim.x && idata[tid + s] < NbrRows && sdata[tid] < sdata[tid + s]) {
             idata[tid] = idata[tid + s];
             sdata[tid] = sdata[tid + s];
         }
         __syncthreads();
     }
 
-    if (tid == 0 && NbrFoldings == 1){
+    if (tid == 0 && NbrFoldings == 1) {
         IndexOfMaximum = idata[0];
     } else if (tid == 0) {
         IndicesOfMaxmiumCandidates[blockIdx.x] = idata[0];
@@ -343,53 +323,45 @@ __global__ void ThreadsReduceToMaxIndex(matrix_type *Matrix) {
 
 __global__ void BlocksReduceToMaxIndex(matrix_type *Matrix) {
 #if FIELD_CHARACTERISTIC == 0
-    __shared__ double sdata[256];
+    __shared__ double sdata[1024];
 #else
-    __shared__ matrix_type sdata[256];
+    __shared__ matrix_type sdata[1024];
 #endif
-    __shared__ int idata[256];
-    // int NbrCandidates = blockDim.x;
-    int tid = threadIdx.x;
-    int RowId1 = IndicesOfMaxmiumCandidates[tid * 2];
-    int RowId2 =  IndicesOfMaxmiumCandidates[tid * 2 + 1];
-    unsigned long int MatrixId1 = RowId1 * NbrColumns + j;
-    unsigned long int MatrixId2 = RowId2 * NbrColumns + j;
-    if (MatrixId2 < MaxMatrixId && RowId2 >= i) {
-#if FIELD_CHARACTERISTIC == 0
-        double value1 = abs(Matrix[MatrixId1]);
-        double value2 = abs(Matrix[MatrixId2]);
-#else
-        matrix_type value1 = Matrix[MatrixId1];
-        matrix_type value2 = Matrix[MatrixId2];
-#endif
-        if (value1 > value2){
-            idata[tid] = RowId1;
-            sdata[tid] = value1;
-        } else {
-            idata[tid] = RowId2;
-            sdata[tid] = value2;
-        }
-    } else if (MatrixId1 < MaxMatrixId && RowId1 >= i) {
-        idata[tid] = RowId1;
-#if FIELD_CHARACTERISTIC == 0
-        sdata[tid] = abs(Matrix[MatrixId1]);
-#else
-        sdata[tid] = Matrix[MatrixId1];
-#endif
-    }
+    __shared__ unsigned long int idata[1024];
 
-    for (unsigned int s = (blockDim.x + 1) / 2; s > 0; (s == 1) ? s = 0 : s = s+1 >> 1) {
-        if ((tid < s) && ((tid + s) < blockDim.x) && (sdata[tid] < sdata[tid + s])){
+    unsigned int tid = threadIdx.x;
+    sdata[tid] = 0;
+    idata[tid] = NbrRows;  // marks a thread with no valid block candidate
+
+    // Consecutive threads read consecutive candidates on each iteration.
+    for (unsigned int candidate = tid; candidate < NbrRowFoldings; candidate += blockDim.x) {
+        unsigned long int RowId = IndicesOfMaxmiumCandidates[candidate];
+        if (RowId >= i && RowId < NbrRows) {
+            unsigned long int MatrixId = RowId * NbrColumns + j;
+#if FIELD_CHARACTERISTIC == 0
+            double value = abs(Matrix[MatrixId]);
+#else
+            matrix_type value = Matrix[MatrixId];
+#endif
+            if (sdata[tid] <= value) {  // Also accepts the first valid candidate when it is zero.
+                idata[tid] = RowId;
+                sdata[tid] = value;
+            }
+        }
+    }
+    __syncthreads();
+
+    for (unsigned int s = (blockDim.x + 1) / 2; s > 0; s = (s == 1) ? 0 : ((s + 1) >> 1)) {
+        if (tid < s && tid + s < blockDim.x && idata[tid + s] < NbrRows && sdata[tid] < sdata[tid + s]) {
             idata[tid] = idata[tid + s];
             sdata[tid] = sdata[tid + s];
         }
         __syncthreads();
     }
 
-    if (tid == 0){
-        IndexOfMaximum = idata[tid];
+    if (tid == 0) {
+        IndexOfMaximum = idata[0];
     }
-  
 }
 
 __global__ void IncrementCounters () {
@@ -412,6 +384,13 @@ __global__ void CompareHeadToTolerance(matrix_type *Matrix) {
     if (MatrixId < MaxMatrixId && abs(Matrix[MatrixId]) > tolerance) {
 #endif
         bHeadIsBiggerThanTolerance = true;
+#if FIELD_CHARACTERISTIC > 0
+        PivotInverse = inv_mod(Matrix[MatrixId]);
+#elif REAL
+        PivotValue = Matrix[MatrixId];
+#else
+        PivotValue = make_double2(Matrix[MatrixId].real(), Matrix[MatrixId].imag());
+#endif
     } else {
         bHeadIsBiggerThanTolerance = false;
     }
