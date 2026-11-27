@@ -6,15 +6,15 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>linac.pycuda_row_reduce &mdash; linac 1.0.1 documentation</title>
+  <title>linac.pycuda_row_reduce &mdash; linac 1.1.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=292eb321"></script>
-      <script src="_static/doctools.js?v=9a2dae69"></script>
+      <script src="_static/documentation_options.js?v=fc837d61"></script>
+      <script src="_static/doctools.js?v=9bcbadda"></script>
       <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
     <link rel="index" title="Index" href="genindex.html" />
@@ -159,7 +159,7 @@
 <span id="linac-pycuda-row-reduce"></span><h1>linac.pycuda_row_reduce<a class="headerlink" href="#module-linac.pycuda_row_reduce" title="Link to this heading"></a></h1>
 <dl class="py function">
 <dt class="sig sig-object py" id="linac.pycuda_row_reduce.cuda_row_reduce">
-<span class="sig-prename descclassname"><span class="pre">linac.pycuda_row_reduce.</span></span><span class="sig-name descname"><span class="pre">cuda_row_reduce</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">matrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">field_characteristic</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_real</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_mod64</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#linac.pycuda_row_reduce.cuda_row_reduce" title="Link to this definition"></a></dt>
+<span class="sig-prename descclassname"><span class="pre">linac.pycuda_row_reduce.</span></span><span class="sig-name descname"><span class="pre">cuda_row_reduce</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">matrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">field_characteristic</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_real</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_mod64</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">threshold</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1e-09</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_debug</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#linac.pycuda_row_reduce.cuda_row_reduce" title="Link to this definition"></a></dt>
 <dd><dl class="simple">
 <dt>Args:</dt><dd><dl class="simple">
 <dt>matrix (2D numpy.ndarray):</dt><dd><p>The matrix to be cast to row-reduced echelon form.</p>
@@ -167,6 +167,8 @@
 <dt>field_characteristic (int, optional, default: 0):</dt><dd><p>The characteristic p of the field, or 0 for real and complex matrices.</p>
 </dd>
 <dt>verbose (bool, optional, default: False):</dt><dd><p>If True, prints additional information.</p>
+</dd>
+<dt>threshold (float, optional, default: 1e-9):</dt><dd><p>Absolute pivot cutoff after initial row normalisation; applies only to floating-point modes.</p>
 </dd>
 </dl>
 </dd>
@@ -274,7 +276,7 @@ In the latter case the computation happens over numpy.int64 in a finite field of
 
 <dl class="py function">
 <dt class="sig sig-object py" id="linac.sparse_matrix_tools.matrix_from_coo">
-<span class="sig-prename descclassname"><span class="pre">linac.sparse_matrix_tools.</span></span><span class="sig-name descname"><span class="pre">matrix_from_coo</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">coo</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#linac.sparse_matrix_tools.matrix_from_coo" title="Link to this definition"></a></dt>
+<span class="sig-prename descclassname"><span class="pre">linac.sparse_matrix_tools.</span></span><span class="sig-name descname"><span class="pre">matrix_from_coo</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">coo</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dtype=&lt;class</span> <span class="pre">'object'&gt;</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#linac.sparse_matrix_tools.matrix_from_coo" title="Link to this definition"></a></dt>
 <dd><p>Converts a COO dictionary back to a numpy array.</p>
 </dd></dl>
 
@@ -458,7 +460,7 @@ with coefficients in a given number field.</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="linac.cuda_row_reduce">
-<span class="sig-prename descclassname"><span class="pre">linac.</span></span><span class="sig-name descname"><span class="pre">cuda_row_reduce</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">matrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">field_characteristic</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_real</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_mod64</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#linac.cuda_row_reduce" title="Link to this definition"></a></dt>
+<span class="sig-prename descclassname"><span class="pre">linac.</span></span><span class="sig-name descname"><span class="pre">cuda_row_reduce</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">matrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">field_characteristic</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_real</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_mod64</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">threshold</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1e-09</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_debug</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#linac.cuda_row_reduce" title="Link to this definition"></a></dt>
 <dd><dl class="simple">
 <dt>Args:</dt><dd><dl class="simple">
 <dt>matrix (2D numpy.ndarray):</dt><dd><p>The matrix to be cast to row-reduced echelon form.</p>
@@ -466,6 +468,8 @@ with coefficients in a given number field.</p>
 <dt>field_characteristic (int, optional, default: 0):</dt><dd><p>The characteristic p of the field, or 0 for real and complex matrices.</p>
 </dd>
 <dt>verbose (bool, optional, default: False):</dt><dd><p>If True, prints additional information.</p>
+</dd>
+<dt>threshold (float, optional, default: 1e-9):</dt><dd><p>Absolute pivot cutoff after initial row normalisation; applies only to floating-point modes.</p>
 </dd>
 </dl>
 </dd>
@@ -506,8 +510,7 @@ with coefficients in a given number field.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="linac.timeit">
 <span class="sig-prename descclassname"><span class="pre">linac.</span></span><span class="sig-name descname"><span class="pre">timeit</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">func</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#linac.timeit" title="Link to this definition"></a></dt>
-<dd><p>Print the runtime of the decorated function as hours:minutes:seconds:milliseconds</p>
-</dd></dl>
+<dd></dd></dl>
 
 </section>
 
